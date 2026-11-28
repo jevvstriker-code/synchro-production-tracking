@@ -30,6 +30,7 @@ interface AuthContextType {
   canViewQC: boolean;
   canView: (module: string) => boolean;
   requiresApproval: () => boolean;
+  canCreateJobCard: boolean;
   loginWithPin: (pin: string, requestedMode?: 'production' | 'qc') => Promise<AppUser | null>;
   loginWithCredentials: (username: string, secret: string, requestedMode?: 'production' | 'qc') => Promise<AppUser | null>;
   logout: () => void;

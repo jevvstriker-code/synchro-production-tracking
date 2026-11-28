@@ -230,6 +230,10 @@ export function useAuthController() {
 
       // 3. Check granular permissions configured by Admin
       if (currentUser.permissions) {
+        // Fitters can NEVER generate job cards or QR codes (only supervisors and admins can)
+        if (currentUser.role === 'fitter' && moduleId === 'qr-generator') {
+          return false;
+        }
         const key = `view_${moduleId.replace(/-/g, '_')}` as keyof typeof currentUser.permissions;
         if (currentUser.permissions[key] !== undefined) {
           return !!currentUser.permissions[key];
@@ -249,13 +253,15 @@ export function useAuthController() {
           if (moduleId === 'admin-portal') return false;
           // Fitters cannot access executive reports or audit trail:
           if (moduleId === 'reports' || moduleId === 'audit-trail') return false;
+          // Fitters CANNOT make job cards or QR codes (only supervisors and admins can):
+          if (moduleId === 'qr-generator') return false;
 
           // If admin explicitly approved dashboard view in permissions:
           if (moduleId === 'dashboard') {
             return currentUser.permissions?.view_dashboard === true;
           }
           // Default floor modules permitted for fitter:
-          return ['assembly-lines', 'job-cards', 'qr-generator'].includes(moduleId);
+          return ['assembly-lines', 'job-cards'].includes(moduleId);
         }
         case 'qc_inspector':
           return ['qc-dashboard', 'qc-shop-floor', 'qc-registers', 'qc-reports', 'dashboard', 'job-cards', 'assembly-lines', 'rework-register'].includes(moduleId);
@@ -269,17 +275,30 @@ export function useAuthController() {
   );
 
   const requiresApproval = useCallback((): boolean => {
-    // Admin and Developer never require approval
-    if (currentUser?.role === 'admin' || currentUser?.role === 'developer') return false;
+    // Admin, Developer, Supervisor, and Fitter can update stages without approval!
+    if (
+      currentUser?.role === 'admin' ||
+      currentUser?.role === 'developer' ||
+      currentUser?.role === 'supervisor' ||
+      currentUser?.role === 'fitter'
+    ) {
+      return false;
+    }
 
-    // Check specific user flag if configured
+    // Check specific user flag if configured for other roles
     if (currentUser?.permissions?.requires_admin_approval !== undefined) {
       return !!currentUser.permissions.requires_admin_approval;
     }
 
-    // Default: Fitters and Supervisors require approval for floor updates
-    return currentUser?.role === 'fitter' || currentUser?.role === 'supervisor';
+    return false;
   }, [currentUser]);
+
+  const canCreateJobCard =
+    currentUser?.role === 'admin' ||
+    currentUser?.role === 'developer' ||
+    currentUser?.role === 'supervisor' ||
+    currentUser?.role === 'ppc' ||
+    (currentUser?.role !== 'fitter' && !!currentUser?.permissions?.can_create_job_cards);
 
   return {
     currentUser,
@@ -310,6 +329,7 @@ export function useAuthController() {
       : false,
     canView,
     requiresApproval,
+    canCreateJobCard,
     loginWithPin,
     loginWithCredentials,
     logout,

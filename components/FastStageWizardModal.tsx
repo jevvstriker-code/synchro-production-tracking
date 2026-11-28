@@ -233,8 +233,9 @@ export function FastStageWizardModal({
       return;
     }
 
-    // Manager Approval check: Non-admins require Admin Manager authorization
-    if (requiresApproval()) {
+    // Both Fitters and Supervisors can update and complete panel stages directly without approval!
+    const needsApproval = !isAdmin && !isSupervisor && !isFitter && requiresApproval();
+    if (needsApproval) {
       setIsSubmitting(true);
       setStatusMessage(null);
       try {

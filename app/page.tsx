@@ -67,10 +67,12 @@ export default function HomePage() {
     isLoggedIn,
     isAdmin,
     isSupervisor,
+    isFitter,
     isDeveloper,
     isQCInspector,
     canView,
     requiresApproval,
+    canCreateJobCard,
     welcomeBanner,
     dismissWelcomeBanner,
     welcomeModalData,
@@ -237,9 +239,13 @@ export default function HomePage() {
 
   // Fitter Role Access Restriction:
   // If a fitter logs in without admin dashboard approval, redirect them directly to Assembly Lines
+  // Also redirect fitters away from qr-generator (only supervisors & admins create job cards)
   useEffect(() => {
     if (currentUser?.role === 'fitter') {
       if (!canView('dashboard') && activeTab === 'dashboard') {
+        setActiveTab('assembly-lines');
+      }
+      if (activeTab === 'qr-generator') {
         setActiveTab('assembly-lines');
       }
     }
@@ -326,15 +332,22 @@ export default function HomePage() {
   const handleCreateJobCard = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Manager approval check: Non-admins require Admin Manager approval
-    if (requiresApproval()) {
+    // Only Supervisors and Admins can create Job Cards & QR codes
+    if (isFitter || (!canCreateJobCard && !isSupervisor && !isAdmin)) {
+      alert('Only Line Supervisors and Administrators are authorized to create Job Cards and generate QR codes.');
+      return;
+    }
+
+    // Supervisors and Admins create job cards directly without approval!
+    const needsApproval = !isAdmin && !isSupervisor && currentUser?.role !== 'ppc' && requiresApproval();
+    if (needsApproval) {
       try {
         await approvalService.createRequest({
           request_type: 'job_card_create',
           job_card_no: formJcNo.trim(),
           panel_name: formProductName.trim(),
-          requester_name: currentUser?.full_name || formPpcName,
-          requester_role: currentUser?.role || 'ppc',
+          requester_name: currentUser?.full_name || formSupName.trim() || formPpcName,
+          requester_role: currentUser?.role || 'supervisor',
           requester_id: currentUser?.id,
           action_payload: {
             job_card_no: formJcNo.trim(),
@@ -383,8 +396,8 @@ export default function HomePage() {
       await auditService.logAudit({
         job_card_no: newCard.job_card_no,
         action: 'Created Job Card & QR Code',
-        actor_name: currentUser?.full_name || formPpcName,
-        actor_role: currentUser?.role || 'ppc',
+        actor_name: currentUser?.full_name || formSupName.trim() || formPpcName,
+        actor_role: currentUser?.role || 'supervisor',
         details: `Line: ${newCard.assemblyLine} | Product: ${newCard.product_name}`,
       });
 
@@ -1025,9 +1038,14 @@ export default function HomePage() {
                       <QrCode className="w-5 h-5" />
                     </div>
                     <div>
-                      <h3 className="font-bold text-base text-slate-900 leading-tight">
-                        Generate New Job Card & Live QR Tracking
-                      </h3>
+                      <div className="flex items-center space-x-2">
+                        <h3 className="font-bold text-base text-slate-900 leading-tight">
+                          Generate New Job Card & Live QR Tracking
+                        </h3>
+                        <span className="text-[10px] bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-full uppercase">
+                          Supervisor &amp; Admin
+                        </span>
+                      </div>
                       <p className="text-xs text-slate-500">
                         Registers panel in database and assigns unique tracking URL
                       </p>
@@ -1035,6 +1053,15 @@ export default function HomePage() {
                   </div>
                 </div>
 
+                {!canCreateJobCard && !isSupervisor && !isAdmin ? (
+                  <div className="p-8 text-center space-y-3 bg-amber-50 rounded-2xl border border-amber-200 my-4">
+                    <ShieldAlert className="w-10 h-10 text-amber-600 mx-auto" />
+                    <h4 className="font-bold text-amber-900 text-sm">Line Supervisor Authorization Required</h4>
+                    <p className="text-xs text-amber-700 max-w-md mx-auto">
+                      Only Line Supervisors and Administrators are authorized to generate new Job Cards &amp; QR tracking stickers. Floor fitters can scan and update active assembly line stages.
+                    </p>
+                  </div>
+                ) : (
                 <form onSubmit={handleCreateJobCard} className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Job Card No. (Serial) *</label>
@@ -1158,6 +1185,7 @@ export default function HomePage() {
                     </button>
                   </div>
                 </form>
+                )}
               </div>
 
               {/* Side Info / Fast Instructions */}

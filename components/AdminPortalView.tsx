@@ -240,7 +240,9 @@ export function AdminPortalView() {
       view_qc_shop_floor: false,
       view_qc_registers: false,
       view_qc_reports: false,
-      requires_admin_approval: true,
+      requires_admin_approval: false,
+      can_create_job_cards: false,
+      can_update_stages: true,
     });
     setFormMsg(null);
     setIsUserModalOpen(true);
@@ -267,11 +269,23 @@ export function AdminPortalView() {
         view_qc_shop_floor: user.role === 'admin' || user.role === 'developer' || user.role === 'qc_inspector',
         view_qc_registers: user.role === 'admin' || user.role === 'developer' || user.role === 'qc_inspector' || user.role === 'dashboard_viewer',
         view_qc_reports: user.role === 'admin' || user.role === 'developer' || user.role === 'qc_inspector' || user.role === 'dashboard_viewer',
-        requires_admin_approval: user.role !== 'admin' && user.role !== 'developer',
+        requires_admin_approval: false,
+        can_create_job_cards: user.role === 'supervisor' || user.role === 'admin' || user.role === 'developer' || user.role === 'ppc',
+        can_update_stages: true,
       }
     );
     setFormMsg(null);
     setIsUserModalOpen(true);
+  };
+
+  const handleRoleChange = (newRole: UserRole) => {
+    setFormRole(newRole);
+    setFormPermissions((prev) => ({
+      ...prev,
+      can_create_job_cards: newRole === 'supervisor' || newRole === 'admin' || newRole === 'developer' || newRole === 'ppc',
+      can_update_stages: true,
+      requires_admin_approval: false,
+    }));
   };
 
   const handleSaveUser = async (e: React.FormEvent) => {
@@ -1415,7 +1429,7 @@ export function AdminPortalView() {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Role *</label>
                   <select
                     value={formRole}
-                    onChange={(e) => setFormRole(e.target.value as UserRole)}
+                    onChange={(e) => handleRoleChange(e.target.value as UserRole)}
                     className="bg-white border border-slate-200 w-full rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:border-blue-500 shadow-2xs"
                   >
                     <option value="developer">Developer Master (Full Access)</option>
@@ -1494,6 +1508,53 @@ export function AdminPortalView() {
                 </div>
 
                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+                  {/* Action Capabilities */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="flex items-start space-x-2 cursor-pointer bg-blue-50/70 p-2 rounded-lg border border-blue-200">
+                      <input
+                        type="checkbox"
+                        checked={formPermissions.can_update_stages ?? true}
+                        onChange={(e) =>
+                          setFormPermissions({
+                            ...formPermissions,
+                            can_update_stages: e.target.checked,
+                          })
+                        }
+                        className="mt-0.5 h-4 w-4 rounded border-blue-400 text-blue-600 focus:ring-blue-500"
+                      />
+                      <div>
+                        <span className="font-bold text-xs text-blue-900">
+                          Update Stage Directly (No Approval)
+                        </span>
+                        <p className="text-[10px] text-blue-700/80">
+                          Allows fitters &amp; supervisors to start and complete stages instantly.
+                        </p>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start space-x-2 cursor-pointer bg-indigo-50/70 p-2 rounded-lg border border-indigo-200">
+                      <input
+                        type="checkbox"
+                        checked={formPermissions.can_create_job_cards ?? (formRole === 'supervisor' || formRole === 'admin' || formRole === 'developer')}
+                        onChange={(e) =>
+                          setFormPermissions({
+                            ...formPermissions,
+                            can_create_job_cards: e.target.checked,
+                          })
+                        }
+                        className="mt-0.5 h-4 w-4 rounded border-indigo-400 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <div>
+                        <span className="font-bold text-xs text-indigo-900">
+                          Make Job Cards &amp; QR Codes
+                        </span>
+                        <p className="text-[10px] text-indigo-700/80">
+                          Restricted to Supervisors &amp; Admins (Fitters cannot generate QR).
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+
                   <label className="flex items-start space-x-2 cursor-pointer bg-amber-50/70 p-2 rounded-lg border border-amber-200">
                     <input
                       type="checkbox"
