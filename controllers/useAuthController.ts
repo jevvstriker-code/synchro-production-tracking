@@ -44,14 +44,18 @@ export function useAuthController() {
 
   useEffect(() => {
     try {
-      // 1. Session persistence for active browser tab:
-      // When page is refreshed (F5), sessionStorage persists so user is NOT logged out!
-      // When browser tab is completely closed and reopened, sessionStorage is cleared so fresh login is required.
-      const storedUser = sessionStorage.getItem(AUTH_STORAGE_KEY);
+      // 1. Session persistence for active browser tab & cross-tab QR scans:
+      // Persists user session so when phone camera or external QR scanner opens panel link,
+      // the user is ALREADY authenticated and does NOT get blocked by login prompts or hanging modals!
+      const storedUser = sessionStorage.getItem(AUTH_STORAGE_KEY) || localStorage.getItem(AUTH_STORAGE_KEY);
       if (storedUser) {
         try {
           const user: AppUser = JSON.parse(storedUser);
           setCurrentUser(user);
+          // Also sync to sessionStorage if it was loaded from localStorage
+          try {
+            sessionStorage.setItem(AUTH_STORAGE_KEY, storedUser);
+          } catch {}
           // If fitter, force production mode
           if (user.role === 'fitter') {
             setPortalModeState('production');
@@ -61,6 +65,7 @@ export function useAuthController() {
           }
         } catch {
           sessionStorage.removeItem(AUTH_STORAGE_KEY);
+          localStorage.removeItem(AUTH_STORAGE_KEY);
         }
       } else {
         const storedMode = localStorage.getItem(PORTAL_MODE_KEY) as 'production' | 'qc' | null;
@@ -121,11 +126,13 @@ export function useAuthController() {
       const user = await userService.authenticate(pin);
       if (user) {
         setCurrentUser(user);
-        // Persist session across page refreshes in this tab
+        // Persist session across page refreshes and external QR scans
         try {
-          sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
+          const userStr = JSON.stringify(user);
+          sessionStorage.setItem(AUTH_STORAGE_KEY, userStr);
+          localStorage.setItem(AUTH_STORAGE_KEY, userStr);
         } catch (err) {
-          console.warn('SessionStorage write failed', err);
+          console.warn('Storage write failed', err);
         }
         
         // Determine portal mode: fitters are strictly production only
@@ -167,11 +174,13 @@ export function useAuthController() {
         const user = await userService.authenticate(username, passwordOrPin);
         if (user) {
           setCurrentUser(user);
-          // Persist session across page refreshes in this tab
+          // Persist session across page refreshes and external QR scans
           try {
-            sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
+            const userStr = JSON.stringify(user);
+            sessionStorage.setItem(AUTH_STORAGE_KEY, userStr);
+            localStorage.setItem(AUTH_STORAGE_KEY, userStr);
           } catch (err) {
-            console.warn('SessionStorage write failed', err);
+            console.warn('Storage write failed', err);
           }
           
           let mode: 'production' | 'qc' = 'production';
@@ -210,8 +219,10 @@ export function useAuthController() {
     setCurrentUser(null);
     setWelcomeBanner(null);
     setWelcomeModalData(null);
-    localStorage.removeItem(AUTH_STORAGE_KEY);
-    sessionStorage.removeItem(AUTH_STORAGE_KEY);
+    try {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+      sessionStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {}
   }, []);
 
   const dismissWelcomeModal = useCallback(() => {

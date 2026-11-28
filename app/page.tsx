@@ -85,13 +85,6 @@ export default function HomePage() {
   // Splash Screen State
   const [showSplash, setShowSplash] = useState<boolean>(true);
 
-  // Automatically ensure login modal is closed when user is authenticated
-  useEffect(() => {
-    if (isLoggedIn) {
-      setIsLoginModalOpen(false);
-    }
-  }, [isLoggedIn]);
-
   // Production Dashboard Date Filter State
   const [prodPeriod, setProdPeriod] = useState<string>('all');
   const [prodStartDate, setProdStartDate] = useState<string>('');
@@ -134,6 +127,7 @@ export default function HomePage() {
   // Modals
   const [isScannerOpen, setIsScannerOpen] = useState<boolean>(false);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(false);
+  const [pendingWizardJcNo, setPendingWizardJcNo] = useState<string | null>(null);
   const [isWizardOpen, setIsWizardOpen] = useState<boolean>(false);
   const [selectedWizardJobCard, setSelectedWizardJobCard] = useState<JobCard | null>(null);
   const [selectedWizardStages, setSelectedWizardStages] = useState<StageLog[]>([]);
@@ -265,6 +259,20 @@ export default function HomePage() {
     }
   };
 
+  // Automatically ensure login modal is closed when user is authenticated, and open any pending scanned wizard
+  useEffect(() => {
+    if (isLoggedIn) {
+      setIsLoginModalOpen(false);
+      if (pendingWizardJcNo) {
+        const jc = pendingWizardJcNo;
+        setPendingWizardJcNo(null);
+        setTimeout(() => {
+          handleOpenWizard(jc);
+        }, 300);
+      }
+    }
+  }, [isLoggedIn, pendingWizardJcNo]);
+
   // Open QR Sticker Modal
   const handleOpenSticker = (card: JobCard) => {
     setSelectedStickerJobCard(card);
@@ -308,23 +316,45 @@ export default function HomePage() {
     setIsBatchReportModalOpen(true);
   };
 
-  // Handle Scan QR from Camera
-  const handleScanResult = (decodedText: string) => {
-    // Check if URL or raw JC
-    let jcNo = decodedText.trim();
-    if (jcNo.includes('/track/')) {
-      const parts = jcNo.split('/track/');
-      jcNo = parts[1].split('?')[0].trim();
-    } else if (jcNo.includes('jc=')) {
-      const match = jcNo.match(/jc=([^&]+)/);
-      if (match) jcNo = match[1].trim();
+  // Handle Scan QR from Camera or Manual Input
+  const handleScanResult = async (decodedText: string) => {
+    if (!decodedText) return;
+    let clean = decodedText.trim();
+
+    // 1. Cleanly parse Serial Number from URL or query
+    if (clean.includes('/track/')) {
+      const parts = clean.split('/track/');
+      clean = parts[parts.length - 1].split('?')[0].split('#')[0].replace(/\/+$/, '').trim();
+    } else if (clean.includes('jc=')) {
+      const match = clean.match(/jc=([^&/?#]+)/);
+      if (match) clean = match[1].trim();
+    }
+    clean = decodeURIComponent(clean).trim();
+
+    // 2. Look in memory first
+    let targetJc = jobCards.find((j) => j.job_card_no.toLowerCase() === clean.toLowerCase())?.job_card_no;
+
+    // 3. Fallback: Query database directly so we NEVER fail on freshly created or remote records
+    if (!targetJc) {
+      try {
+        const direct = await jobCardService.getJobCardWithStages(clean);
+        if (direct && direct.jobCard) {
+          targetJc = direct.jobCard.job_card_no;
+        }
+      } catch (err) {
+        console.error('Error looking up scanned job card in database:', err);
+      }
     }
 
-    const found = jobCards.find((j) => j.job_card_no.toLowerCase() === jcNo.toLowerCase());
-    if (found) {
-      handleOpenWizard(found.job_card_no);
+    if (targetJc) {
+      if (!isLoggedIn) {
+        setPendingWizardJcNo(targetJc);
+        setIsLoginModalOpen(true);
+      } else {
+        handleOpenWizard(targetJc);
+      }
     } else {
-      alert(`Scanned Job Card "${jcNo}" not found in current database.`);
+      alert(`Scanned Job Card "${clean}" not found in current database. Please verify the serial number.`);
     }
   };
 

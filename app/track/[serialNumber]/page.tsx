@@ -65,8 +65,8 @@ export default function TrackPanelPage({
     loadPanelData();
   }, [serialNumber]);
 
-  const loadPanelData = async () => {
-    setIsLoading(true);
+  const loadPanelData = async (isSilent: boolean = false) => {
+    if (!isSilent) setIsLoading(true);
     setErrorMsg(null);
     try {
       const res = await jobCardService.getJobCardWithStages(serialNumber);
@@ -74,13 +74,13 @@ export default function TrackPanelPage({
         setJobCard(res.jobCard);
         setStages(res.stages);
       } else {
-        setErrorMsg(`Job Card "${serialNumber}" not found in database.`);
+        if (!isSilent) setErrorMsg(`Job Card "${serialNumber}" not found in database.`);
       }
     } catch (e) {
       console.error('Error fetching panel data:', e);
-      setErrorMsg('Failed to load live tracking details.');
+      if (!isSilent) setErrorMsg('Failed to load live tracking details.');
     } finally {
-      setIsLoading(false);
+      if (!isSilent) setIsLoading(false);
     }
   };
 
@@ -128,7 +128,9 @@ export default function TrackPanelPage({
 
   const handleLoginSuccess = () => {
     setIsLoginModalOpen(false);
-    setIsWizardOpen(true);
+    setTimeout(() => {
+      setIsWizardOpen(true);
+    }, 150);
   };
 
   const handleShareWhatsApp = () => {
@@ -536,13 +538,15 @@ export default function TrackPanelPage({
       </div>
 
       {/* Fast Stage Wizard Modal */}
-      <FastStageWizardModal
-        isOpen={isWizardOpen}
-        onClose={() => setIsWizardOpen(false)}
-        jobCard={jobCard}
-        stages={stages}
-        onRefresh={loadPanelData}
-      />
+      {jobCard && (
+        <FastStageWizardModal
+          isOpen={isWizardOpen}
+          onClose={() => setIsWizardOpen(false)}
+          jobCard={jobCard}
+          stages={stages}
+          onRefresh={() => loadPanelData(true)}
+        />
+      )}
 
       {/* Login Modal */}
       <LoginModal

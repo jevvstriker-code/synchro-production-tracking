@@ -58,25 +58,31 @@ export function FastStageWizardModal({
   const [overrideHours, setOverrideHours] = useState<string>('');
   const [overrideReason, setOverrideReason] = useState<string>('');
   const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const hasInitializedStepRef = useRef<boolean>(false);
 
   // Set default active step to the first incomplete stage when opened
   useEffect(() => {
-    if (isOpen && stages.length > 0) {
-      if (initialStageIndex !== undefined && initialStageIndex >= 0 && initialStageIndex < stages.length) {
-        setActiveStepIndex(initialStageIndex);
-      } else {
-        const firstIncomplete = stages.findIndex((s) => s.status !== 'completed');
-        setActiveStepIndex(firstIncomplete >= 0 ? firstIncomplete : 0);
+    if (isOpen) {
+      if (!hasInitializedStepRef.current && stages && stages.length > 0) {
+        if (initialStageIndex !== undefined && initialStageIndex >= 0 && initialStageIndex < stages.length) {
+          setActiveStepIndex(initialStageIndex);
+        } else {
+          const firstIncomplete = stages.findIndex((s) => s.status !== 'completed');
+          setActiveStepIndex(firstIncomplete >= 0 ? firstIncomplete : 0);
+        }
+        hasInitializedStepRef.current = true;
       }
+    } else {
+      hasInitializedStepRef.current = false;
+      setStatusMessage(null);
     }
-    setStatusMessage(null);
-  }, [isOpen, stages, initialStageIndex]);
+  }, [isOpen, initialStageIndex, stages]);
 
   // Sync form inputs when step changes
   const currentStage = stages[activeStepIndex];
   useEffect(() => {
     if (currentStage) {
-      setOperatorName(currentStage.operator_name || currentUser?.full_name || '');
+      setOperatorName((prev) => prev.trim() || currentStage.operator_name || currentUser?.full_name || '');
       setDelayReason(currentStage.delay_reason || 'None');
       setDelayNotes(currentStage.delay_notes || '');
 
