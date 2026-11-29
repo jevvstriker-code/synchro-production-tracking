@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase/client';
-import { ApprovalRequest, ApprovalRequestStatus } from '@/types';
+import { ApprovalRequest, ApprovalRequestStatus, PRODUCTION_STAGES } from '@/types';
 import { stageLogService } from '@/services/stageLogService';
 import { auditService } from '@/services/auditService';
 
@@ -136,10 +136,32 @@ export const approvalService = {
           .eq('id', jobCardId);
       }
     } else if (req.request_type === 'job_card_create') {
-      const { error: jcErr } = await supabase
+      const { data: insertedJc, error: jcErr } = await supabase
         .from('job_cards')
-        .insert(payload);
-      if (jcErr) throw jcErr;
+        .insert(payload)
+        .select()
+        .single();
+      if (jcErr || !insertedJc) throw jcErr || new Error('Failed to create job card from approval');
+
+      // Automatically generate all 11 production stage records for the approved card
+      const stageInserts = PRODUCTION_STAGES.map((stage, idx) => ({
+        job_card_id: insertedJc.id,
+        stage_index: idx,
+        stage_name: stage.name,
+        status: 'pending',
+        delay_reason: 'None',
+        is_admin_override: false,
+        is_timer_paused: false,
+        accumulated_seconds: 0,
+      }));
+
+      const { error: stageErr } = await supabase
+        .from('stage_logs')
+        .insert(stageInserts);
+
+      if (stageErr) {
+        console.error('Error generating stage records for approved job card:', stageErr);
+      }
     } else if (req.request_type === 'rework_log') {
       const { error: rwErr } = await supabase
         .from('rework_logs')

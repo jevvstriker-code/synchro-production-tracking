@@ -40,7 +40,7 @@ export const jobCardService = {
     const jobCard = await this.getJobCardByNo(jcNo);
     if (!jobCard) return null;
 
-    const { data: stages, error } = await supabase
+    let { data: stages, error } = await supabase
       .from('stage_logs')
       .select('*')
       .eq('job_card_id', jobCard.id)
@@ -49,6 +49,44 @@ export const jobCardService = {
     if (error) {
       console.error(`Error fetching stages for ${jcNo}:`, error);
       throw error;
+    }
+
+    // Autonomous Self-Healing: If any panel is ever missing stage records (e.g. from manual creation or legacy approvals),
+    // automatically generate and insert the missing stages on demand so the panel can immediately be updated!
+    if (!stages || stages.length < PRODUCTION_STAGES.length) {
+      const existingIndices = new Set((stages || []).map((s) => s.stage_index));
+      const missingStages = PRODUCTION_STAGES.filter((_, idx) => !existingIndices.has(idx)).map((stage, offsetIdx) => {
+        // Find real index in PRODUCTION_STAGES
+        const actualIdx = PRODUCTION_STAGES.findIndex((s) => s.name === stage.name);
+        const stageIdx = actualIdx >= 0 ? actualIdx : offsetIdx;
+        const isPreceding = stageIdx < (jobCard.current_stage_idx || 0);
+
+        return {
+          job_card_id: jobCard.id,
+          stage_index: stageIdx,
+          stage_name: stage.name,
+          status: (isPreceding ? 'completed' : 'pending') as StageLog['status'],
+          delay_reason: 'None',
+          is_admin_override: false,
+          is_timer_paused: false,
+          accumulated_seconds: 0,
+        };
+      });
+
+      if (missingStages.length > 0) {
+        try {
+          const { data: repairedStages, error: repairErr } = await supabase
+            .from('stage_logs')
+            .insert(missingStages)
+            .select();
+
+          if (!repairErr && repairedStages) {
+            stages = [...(stages || []), ...repairedStages].sort((a, b) => a.stage_index - b.stage_index);
+          }
+        } catch (repairException) {
+          console.warn('Auto-repair stage insertion exception:', repairException);
+        }
+      }
     }
 
     return {

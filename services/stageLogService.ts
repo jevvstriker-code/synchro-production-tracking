@@ -186,6 +186,9 @@ export const stageLogService = {
       .from('stage_logs')
       .update({
         status: 'completed',
+        start_date: existing?.start_date || dateStr,
+        start_time: existing?.start_time || '09:00:00',
+        started_at: existing?.started_at || completedAt,
         end_date: dateStr,
         end_time: timeStr,
         completed_at: completedAt,

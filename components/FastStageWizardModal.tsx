@@ -186,6 +186,10 @@ export function FastStageWizardModal({
 
   // Handler: Start Stage (Auto records start time)
   const handleStartStage = async () => {
+    if (!currentStage) {
+      setStatusMessage({ text: 'Stage record is initializing. Please try again in a moment.', type: 'error' });
+      return;
+    }
     if (!isPreviousStageCompleted) {
       setStatusMessage({
         text: `⚠️ Sequential Stage Rule: Stage ${activeStepIndex} (${prevStage?.stage_name}) must be completed before starting this stage.`,
@@ -227,6 +231,10 @@ export function FastStageWizardModal({
 
   // Handler: Complete Stage & Advance to Next (Auto records end time)
   const handleCompleteAndNext = async () => {
+    if (!currentStage) {
+      setStatusMessage({ text: 'Stage record is initializing. Please try again in a moment.', type: 'error' });
+      return;
+    }
     if (!isPreviousStageCompleted) {
       setStatusMessage({
         text: `⚠️ Sequential Stage Rule: Stage ${activeStepIndex} (${prevStage?.stage_name}) must be completed before finishing this stage.`,
