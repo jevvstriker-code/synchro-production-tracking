@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { QCChecklistData } from '@/types/qc';
 import { F_QC_04_SECTIONS } from '@/data/qcChecklistTemplate';
 import { X, Printer, ClipboardCheck } from 'lucide-react';
@@ -16,7 +17,13 @@ export function PrintableQCChecklistModal({
   onClose,
   checklistData,
 }: PrintableQCChecklistModalProps) {
-  if (!isOpen || !checklistData) return null;
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  if (!isOpen || !checklistData || !mounted) return null;
 
   const cleanSerial = (checklistData.panelSrNo || 'PANEL').replace(/[^a-zA-Z0-9_-]/g, '_');
   const cleanName = (checklistData.panelName || 'Inspection').replace(/[^a-zA-Z0-9]/g, '_').replace(/_+/g, '_');
@@ -24,18 +31,22 @@ export function PrintableQCChecklistModal({
   const handlePrint = () => {
     const originalTitle = document.title;
     document.title = `F-QC-04_${cleanSerial}_${cleanName}`;
-    window.print();
+    document.body.classList.add('printing-qc-checklist');
     setTimeout(() => {
-      document.title = originalTitle;
-    }, 2500);
+      window.print();
+      setTimeout(() => {
+        document.body.classList.remove('printing-qc-checklist');
+        document.title = originalTitle;
+      }, 1000);
+    }, 50);
   };
 
   const getItem = (secCode: string, srNo: string) =>
     checklistData.items.find((i) => i.section === secCode && i.srNo === srNo);
 
-  return (
-    <div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 print:p-0 print:bg-white print:static">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[95vh] flex flex-col border border-slate-200 overflow-hidden print:shadow-none print:border-none print:max-h-none print:rounded-none print:w-full">
+  return createPortal(
+    <div className="fixed inset-0 z-[90] overflow-y-auto bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 print-qc-overlay">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[95vh] flex flex-col border border-slate-200 overflow-hidden print-qc-container">
         {/* Top Bar (Hidden when printing) */}
         <div className="p-3 sm:p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50 print:hidden">
           <div className="flex items-center space-x-2">
@@ -68,7 +79,7 @@ export function PrintableQCChecklistModal({
         </div>
 
         {/* Printable Document Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto flex-1 bg-white text-slate-900 text-[11px] leading-snug print:p-2 print:overflow-visible">
+        <div className="p-4 sm:p-6 overflow-y-auto flex-1 bg-white text-slate-900 text-[11px] leading-snug print-qc-body">
           <div className="border-2 border-slate-900">
             {/* Official Header */}
             <div className="grid grid-cols-12 border-b-2 border-slate-900">
@@ -278,6 +289,7 @@ export function PrintableQCChecklistModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -105,6 +105,61 @@
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }
+
+  /* F-QC-04 Multi-Page Checksheet Print Mode */
+  html:has(body.printing-qc-checklist),
+  body.printing-qc-checklist {
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  body.printing-qc-checklist > *:not(.print-qc-overlay) {
+    display: none !important;
+  }
+
+  body.printing-qc-checklist .print-qc-overlay {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  body.printing-qc-checklist .print-qc-container,
+  body.printing-qc-checklist .print-qc-body {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 4mm !important;
+    margin: 0 !important;
+  }
+
+  body.printing-qc-checklist .print-qc-body table {
+    page-break-inside: auto !important;
+  }
+
+  body.printing-qc-checklist .print-qc-body tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  body.printing-qc-checklist .print-qc-body thead {
+    display: table-header-group !important;
+  }
 }
 
 /* Custom scrollbar utility */
