@@ -72,11 +72,12 @@ export function PrintableQCChecklistModal({
           <div className="border-2 border-slate-900">
             {/* Official Header */}
             <div className="grid grid-cols-12 border-b-2 border-slate-900">
-              <div className="col-span-2 border-r-2 border-slate-900 p-2 flex flex-col items-center justify-center">
-                <div className="w-12 h-12 bg-slate-900 text-white rounded-lg flex items-center justify-center font-black text-lg tracking-wider">
-                  SE
-                </div>
-                <span className="text-[9px] font-black tracking-widest mt-1">SYNCHRO</span>
+              <div className="col-span-2 border-r-2 border-slate-900 p-2 flex flex-col items-center justify-center bg-white">
+                <img
+                  src="/synchro-logo.png"
+                  alt="Synchro Electricals Logo"
+                  className="w-14 h-14 object-contain"
+                />
               </div>
               <div className="col-span-7 border-r-2 border-slate-900 flex flex-col">
                 <div className="p-2 text-center font-black text-sm sm:text-base tracking-wide border-b border-slate-900 uppercase">

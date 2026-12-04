@@ -1083,16 +1083,23 @@ export function QCManagementView() {
           {/* Printable Sheet */}
           <div className="bg-white text-slate-900 border border-slate-200 rounded-2xl p-6 space-y-6 font-sans shadow-xs">
             <div className="flex items-center justify-between border-b-2 border-slate-900 pb-4">
-              <div>
-                <h1 className="text-xl font-black text-slate-900 uppercase tracking-tight">
-                  Synchro Electricals Pvt. Ltd.
-                </h1>
-                <p className="text-xs text-slate-600">
-                  Industrial Panel Manufacturing &amp; Quality Assurance Laboratory
-                </p>
-                <p className="text-[10px] text-slate-400">
-                  Document: SEPL-QC-DOSSIER-2026 | Generated: {new Date().toLocaleDateString()}
-                </p>
+              <div className="flex items-center space-x-3">
+                <img
+                  src="/synchro-logo.png"
+                  alt="Synchro Electricals Logo"
+                  className="w-14 h-14 object-contain rounded-xl border border-slate-200 p-1 bg-white shrink-0"
+                />
+                <div>
+                  <h1 className="text-xl font-black text-slate-900 uppercase tracking-tight">
+                    Synchro Electricals Pvt. Ltd.
+                  </h1>
+                  <p className="text-xs text-slate-600">
+                    Industrial Panel Manufacturing &amp; Quality Assurance Laboratory
+                  </p>
+                  <p className="text-[10px] text-slate-400">
+                    Document: SEPL-QC-DOSSIER-2026 | Generated: {new Date().toLocaleDateString()}
+                  </p>
+                </div>
               </div>
               <div className="text-right">
                 <span className="px-3 py-1 bg-blue-600 text-white rounded-lg text-xs font-bold tracking-wider uppercase shadow-2xs">

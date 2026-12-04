@@ -295,6 +295,8 @@ export function QCItemWizardModal({
     }
   };
 
+  const isFinalQC = stage === 'Final QC';
+
   const handleNext = () => {
     if (currentStep === 1) {
       if (!validateStep1()) return;
@@ -302,8 +304,17 @@ export function QCItemWizardModal({
       return;
     }
     if (currentStep === 2) {
-      applyAutoVerdictFromChecklist();
-      setCurrentStep(3);
+      if (isFinalQC) {
+        applyAutoVerdictFromChecklist();
+        setCurrentStep(3);
+      } else {
+        // Incoming QC / In-Process QC: Like old system
+        if (status === 'Rework' || status === 'Rejected') {
+          setCurrentStep(3);
+        } else {
+          handleFinalSave();
+        }
+      }
       return;
     }
   };
@@ -335,7 +346,7 @@ export function QCItemWizardModal({
       inspection_time: inspectionTime,
       status,
       remarks: remarks.trim(),
-      checklist_data: syncedChecklist,
+      checklist_data: isFinalQC ? syncedChecklist : null,
     };
 
     if (status === 'Rework' || status === 'Rejected') {
@@ -365,7 +376,7 @@ export function QCItemWizardModal({
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
       <div
         className={`bg-white border border-slate-200 rounded-t-3xl sm:rounded-3xl w-full ${
-          currentStep === 2 ? 'max-w-4xl' : 'max-w-xl'
+          isFinalQC && currentStep === 2 ? 'max-w-4xl' : 'max-w-xl'
         } max-h-[94vh] flex flex-col shadow-2xl my-auto animate-in fade-in zoom-in-95 transition-all`}
       >
         {/* Modal Header */}
@@ -376,21 +387,29 @@ export function QCItemWizardModal({
             </div>
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-tight truncate">
-                {initialItem ? 'Update QC Checksheet & Verdict' : 'Shop Floor QC Checksheet (F-QC-04)'}
+                {initialItem
+                  ? 'Update QC Inspection & Verdict'
+                  : isFinalQC
+                  ? 'Final QC Checksheet (F-QC-04)'
+                  : `Log ${stage} Inspection`}
               </h3>
               <p className="text-[11px] text-slate-500">
-                Step {currentStep} of 3 —{' '}
+                Step {currentStep} of {!isFinalQC && status === 'Accepted' ? 2 : 3} —{' '}
                 {currentStep === 1
                   ? 'Select Panel & Formalities'
                   : currentStep === 2
-                  ? 'Panel Inspection Checklist'
-                  : 'Auto-Verdict & Completion'}
+                  ? isFinalQC
+                    ? 'Panel Inspection Checklist (F-QC-04)'
+                    : 'Inspection Verdict (OK / Not OK)'
+                  : isFinalQC
+                  ? 'Auto-Verdict & Completion'
+                  : 'Log Defect & Rework Details'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center space-x-1.5 shrink-0">
-            {currentStep >= 2 && (
+            {isFinalQC && currentStep >= 2 && (
               <button
                 type="button"
                 onClick={() => setIsPrintChecklistOpen(true)}
@@ -600,8 +619,81 @@ export function QCItemWizardModal({
             </div>
           )}
 
-          {/* ================= STEP 2: F-QC-04 INTERACTIVE CHECKSHEET ================= */}
-          {currentStep === 2 && (
+          {/* ================= STEP 2A: SIMPLE OK / NOT OK (INCOMING & IN-PROCESS QC) ================= */}
+          {!isFinalQC && currentStep === 2 && (
+            <div className="space-y-4 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">
+                  Inspection Verdict (OK / Not OK) *
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStatus('Accepted')}
+                    className={`py-3 px-2 rounded-2xl border-2 font-bold flex flex-col items-center space-y-1 transition ${
+                      status === 'Accepted'
+                        ? 'bg-emerald-50 border-emerald-500 text-emerald-700 shadow-sm'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                    <span>Accepted (OK)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setStatus('Rework')}
+                    className={`py-3 px-2 rounded-2xl border-2 font-bold flex flex-col items-center space-y-1 transition ${
+                      status === 'Rework'
+                        ? 'bg-amber-50 border-amber-500 text-amber-700 shadow-sm'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <AlertTriangle className="w-5 h-5 text-amber-600" />
+                    <span>Rework (Not OK)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setStatus('Rejected')}
+                    className={`py-3 px-2 rounded-2xl border-2 font-bold flex flex-col items-center space-y-1 transition ${
+                      status === 'Rejected'
+                        ? 'bg-rose-50 border-rose-500 text-rose-700 shadow-sm'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <X className="w-5 h-5 text-rose-600" />
+                    <span>Rejected</span>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Inspected Quantity</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={qty}
+                  onChange={(e) => setQty(Math.max(1, parseInt(e.target.value) || 1))}
+                  className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Inspector Remarks</label>
+                <textarea
+                  rows={3}
+                  value={remarks}
+                  onChange={(e) => setRemarks(e.target.value)}
+                  placeholder="Enter observation notes, incoming/in-process test parameters, or remarks..."
+                  className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* ================= STEP 2B: F-QC-04 INTERACTIVE CHECKSHEET (FINAL QC ONLY) ================= */}
+          {isFinalQC && currentStep === 2 && (
             <div className="space-y-3 text-xs">
               {/* Live Summary Banner */}
               <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
@@ -818,79 +910,83 @@ export function QCItemWizardModal({
             </div>
           )}
 
-          {/* ================= STEP 3: AUTO VERDICT & COMPLETION ================= */}
+          {/* ================= STEP 3: AUTO VERDICT & COMPLETION (OR DEFECT LOGGING) ================= */}
           {currentStep === 3 && (
             <div className="space-y-4 text-xs">
-              {/* Auto-Evaluated Banner */}
-              <div
-                className={`p-3 rounded-2xl border flex items-center justify-between gap-2 ${
-                  checklistStats.notOkItems.length === 0
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                    : 'bg-amber-50 border-amber-200 text-amber-900'
-                }`}
-              >
-                <div className="flex items-center space-x-2">
-                  {checklistStats.notOkItems.length === 0 ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                  ) : (
-                    <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
-                  )}
-                  <div>
-                    <p className="font-bold text-xs">
-                      {checklistStats.notOkItems.length === 0
-                        ? 'Checksheet Auto-Completed: All OK → Accepted'
-                        : `Checksheet Found ${checklistStats.notOkItems.length} Issue(s) → Routed to ${status}`}
-                    </p>
-                    <p className="text-[11px] opacity-80">
-                      {checklistStats.okCount} OK, {checklistStats.notOkItems.length} Not OK, {checklistStats.naCount} N/A
-                    </p>
+              {/* Auto-Evaluated Banner (Final QC Only) */}
+              {isFinalQC && (
+                <div
+                  className={`p-3 rounded-2xl border flex items-center justify-between gap-2 ${
+                    checklistStats.notOkItems.length === 0
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <div className="flex items-center space-x-2">
+                    {checklistStats.notOkItems.length === 0 ? (
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+                    )}
+                    <div>
+                      <p className="font-bold text-xs">
+                        {checklistStats.notOkItems.length === 0
+                          ? 'Checksheet Auto-Completed: All OK → Accepted'
+                          : `Checksheet Found ${checklistStats.notOkItems.length} Issue(s) → Routed to ${status}`}
+                      </p>
+                      <p className="text-[11px] opacity-80">
+                        {checklistStats.okCount} OK, {checklistStats.notOkItems.length} Not OK, {checklistStats.naCount} N/A
+                      </p>
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">Inspection Verdict *</label>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setStatus('Accepted')}
-                    className={`py-3 px-2 rounded-2xl border-2 font-bold flex flex-col items-center space-y-1 transition ${
-                      status === 'Accepted'
-                        ? 'bg-emerald-50 border-emerald-500 text-emerald-700 shadow-sm'
-                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                    <span>Accepted</span>
-                  </button>
+              {isFinalQC && (
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1.5">Inspection Verdict *</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setStatus('Accepted')}
+                      className={`py-3 px-2 rounded-2xl border-2 font-bold flex flex-col items-center space-y-1 transition ${
+                        status === 'Accepted'
+                          ? 'bg-emerald-50 border-emerald-500 text-emerald-700 shadow-sm'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                      <span>Accepted</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setStatus('Rework')}
-                    className={`py-3 px-2 rounded-2xl border-2 font-bold flex flex-col items-center space-y-1 transition ${
-                      status === 'Rework'
-                        ? 'bg-amber-50 border-amber-500 text-amber-700 shadow-sm'
-                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <AlertTriangle className="w-5 h-5 text-amber-600" />
-                    <span>Rework</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setStatus('Rework')}
+                      className={`py-3 px-2 rounded-2xl border-2 font-bold flex flex-col items-center space-y-1 transition ${
+                        status === 'Rework'
+                          ? 'bg-amber-50 border-amber-500 text-amber-700 shadow-sm'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <AlertTriangle className="w-5 h-5 text-amber-600" />
+                      <span>Rework</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setStatus('Rejected')}
-                    className={`py-3 px-2 rounded-2xl border-2 font-bold flex flex-col items-center space-y-1 transition ${
-                      status === 'Rejected'
-                        ? 'bg-rose-50 border-rose-500 text-rose-700 shadow-sm'
-                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <X className="w-5 h-5 text-rose-600" />
-                    <span>Rejected</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setStatus('Rejected')}
+                      className={`py-3 px-2 rounded-2xl border-2 font-bold flex flex-col items-center space-y-1 transition ${
+                        status === 'Rejected'
+                          ? 'bg-rose-50 border-rose-500 text-rose-700 shadow-sm'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <X className="w-5 h-5 text-rose-600" />
+                      <span>Rejected</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Rework / Rejection Details (shown automatically if Not Accepted) */}
               {(status === 'Rework' || status === 'Rejected') && (
@@ -957,38 +1053,40 @@ export function QCItemWizardModal({
               )}
 
               {/* Sign-Off Fields for F-QC-04 */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Inspector Name</label>
-                  <input
-                    type="text"
-                    value={checklist.inspectorName}
-                    onChange={(e) => setChecklist({ ...checklist, inspectorName: e.target.value })}
-                    placeholder="Inspector name"
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900"
-                  />
+              {isFinalQC && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Inspector Name</label>
+                    <input
+                      type="text"
+                      value={checklist.inspectorName}
+                      onChange={(e) => setChecklist({ ...checklist, inspectorName: e.target.value })}
+                      placeholder="Inspector name"
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Inspector Sign</label>
+                    <input
+                      type="text"
+                      value={checklist.inspectorSign}
+                      onChange={(e) => setChecklist({ ...checklist, inspectorSign: e.target.value })}
+                      placeholder="Initials / Sign"
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Approved By</label>
+                    <input
+                      type="text"
+                      value={checklist.approvedBy}
+                      onChange={(e) => setChecklist({ ...checklist, approvedBy: e.target.value })}
+                      placeholder="Approving authority"
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Inspector Sign</label>
-                  <input
-                    type="text"
-                    value={checklist.inspectorSign}
-                    onChange={(e) => setChecklist({ ...checklist, inspectorSign: e.target.value })}
-                    placeholder="Initials / Sign"
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Approved By</label>
-                  <input
-                    type="text"
-                    value={checklist.approvedBy}
-                    onChange={(e) => setChecklist({ ...checklist, approvedBy: e.target.value })}
-                    placeholder="Approving authority"
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-slate-900"
-                  />
-                </div>
-              </div>
+              )}
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Inspector Remarks</label>
@@ -1019,13 +1117,31 @@ export function QCItemWizardModal({
             <div />
           )}
 
-          {currentStep < 3 ? (
+          {currentStep === 1 ? (
             <button
               type="button"
               onClick={handleNext}
               className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow flex items-center space-x-1.5 transition"
             >
-              <span>{currentStep === 1 ? 'Start Checksheet' : 'Complete Checksheet'}</span>
+              <span>{isFinalQC ? 'Start Checksheet' : 'Next: Verdict'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          ) : currentStep === 2 && isFinalQC ? (
+            <button
+              type="button"
+              onClick={handleNext}
+              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow flex items-center space-x-1.5 transition"
+            >
+              <span>Complete Checksheet</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          ) : currentStep === 2 && !isFinalQC && (status === 'Rework' || status === 'Rejected') ? (
+            <button
+              type="button"
+              onClick={handleNext}
+              className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shadow flex items-center space-x-1.5 transition"
+            >
+              <span>Log Defect Details</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
