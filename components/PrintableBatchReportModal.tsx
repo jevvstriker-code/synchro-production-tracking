@@ -131,9 +131,11 @@ export function PrintableBatchReportModal({
               {/* Report Header */}
               <div className="border-b-2 border-slate-900 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-start space-x-3">
-                  <div className="w-12 h-12 bg-blue-700 text-white rounded-xl flex items-center justify-center font-bold text-xl tracking-wider">
-                    SE
-                  </div>
+                  <img
+                    src="/synchro-logo.png"
+                    alt="Synchro Electricals Logo"
+                    className="w-12 h-12 object-contain rounded-xl border border-slate-200 p-1 bg-white shrink-0"
+                  />
                   <div>
                     <h1 className="text-lg font-black tracking-tight text-slate-900 uppercase">
                       Synchro Electricals Pvt. Ltd.
@@ -278,9 +280,11 @@ export function PrintableBatchReportModal({
                   {/* Dossier Header */}
                   <div className="border-b-2 border-slate-900 pb-4 flex items-center justify-between">
                     <div className="flex items-start space-x-3">
-                      <div className="w-10 h-10 bg-blue-700 text-white rounded-lg flex items-center justify-center font-bold text-lg">
-                        SE
-                      </div>
+                      <img
+                        src="/synchro-logo.png"
+                        alt="Synchro Electricals Logo"
+                        className="w-11 h-11 object-contain rounded-lg border border-slate-200 p-0.5 bg-white shrink-0"
+                      />
                       <div>
                         <h1 className="text-base font-black uppercase text-slate-900">
                           Synchro Electricals Pvt. Ltd.

@@ -132,9 +132,11 @@ export function PrintablePanelReportModal({
           {/* Header */}
           <div className="border-b-2 border-slate-900 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 avoid-break">
             <div className="flex items-center space-x-3">
-              <div className="w-12 h-12 sm:w-14 sm:h-14 bg-blue-700 text-white rounded-xl flex items-center justify-center font-black text-xl sm:text-2xl tracking-wider shadow-sm shrink-0">
-                SE
-              </div>
+              <img
+                src="/synchro-logo.png"
+                alt="Synchro Electricals Logo"
+                className="w-12 h-12 sm:w-14 sm:h-14 object-contain rounded-xl border border-slate-200 p-1 bg-white shadow-sm shrink-0"
+              />
               <div>
                 <h1 className="text-base sm:text-lg font-black tracking-tight text-slate-900 uppercase leading-tight">
                   Synchro Electricals Pvt. Ltd.
