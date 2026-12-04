@@ -172,6 +172,39 @@
   body.printing-qc-checklist .print-qc-body thead {
     display: table-header-group !important;
   }
+
+  /* A4 Quality Dossier Print Mode */
+  html:has(body.printing-qc-dossier),
+  body.printing-qc-dossier {
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  body.printing-qc-dossier > *:not(.print-qc-dossier-overlay) {
+    display: none !important;
+  }
+
+  body.printing-qc-dossier .print-qc-dossier-overlay {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    padding: 4mm !important;
+    margin: 0 !important;
+  }
+
+  body.printing-qc-dossier .print-qc-dossier-overlay tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  body.printing-qc-dossier .print-qc-dossier-overlay thead {
+    display: table-header-group !important;
+  }
 }
 
 /* Custom scrollbar utility */
