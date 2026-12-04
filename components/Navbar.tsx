@@ -30,9 +30,10 @@ interface NavbarProps {
   openScanner: () => void;
   openLoginModal: () => void;
   openImportExportModal?: () => void;
+  qcReadyCount?: number;
 }
 
-export function Navbar({ activeTab, setActiveTab, openScanner, openLoginModal, openImportExportModal }: NavbarProps) {
+export function Navbar({ activeTab, setActiveTab, openScanner, openLoginModal, openImportExportModal, qcReadyCount = 0 }: NavbarProps) {
   const { currentUser, isLoggedIn, logout, isAdmin, isDeveloper, isFitter, canViewQC, canView, portalMode, setPortalMode } = useAuth();
 
   // Audit trail moved inside Admin Portal
@@ -113,7 +114,7 @@ export function Navbar({ activeTab, setActiveTab, openScanner, openLoginModal, o
                   setPortalMode('qc');
                   setActiveTab('qc-management');
                 }}
-                className={`px-2.5 sm:px-4 py-1.5 rounded-xl font-bold flex items-center space-x-1 transition-all text-[11px] sm:text-xs ${
+                className={`px-2.5 sm:px-4 py-1.5 rounded-xl font-bold flex items-center space-x-1 transition-all text-[11px] sm:text-xs relative ${
                   portalMode === 'qc'
                     ? 'bg-white text-blue-700 shadow-sm'
                     : 'text-blue-100 hover:text-white hover:bg-blue-600/50'
@@ -121,6 +122,14 @@ export function Navbar({ activeTab, setActiveTab, openScanner, openLoginModal, o
               >
                 <Microscope className="w-3.5 h-3.5" />
                 <span className="tracking-wide">QC<span className="hidden sm:inline"> Inspection</span></span>
+                {qcReadyCount > 0 && (
+                  <span
+                    className="ml-1 bg-amber-500 text-white text-[9px] font-extrabold px-1.5 py-0.2 rounded-full shadow-xs animate-pulse"
+                    title={`${qcReadyCount} panel(s) ready for Final QC`}
+                  >
+                    {qcReadyCount}
+                  </span>
+                )}
               </button>
             </div>
           ) : isFitter ? (

@@ -27,7 +27,7 @@ import { auditService } from '@/services/auditService';
 import { analyticsService } from '@/services/analyticsService';
 import { assemblyLineService } from '@/services/assemblyLineService';
 import { approvalService } from '@/services/approvalService';
-import { supabase } from '@/lib/supabase/client';
+import { supabase, supabaseQC } from '@/lib/supabase/client';
 import { JobCard, StageLog, ReworkLog, AuditTrail, AssemblyLine, PRODUCTION_STAGES, ASSEMBLY_LINES } from '@/types';
 
 import {
@@ -120,6 +120,7 @@ export default function HomePage() {
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchFilter, setSearchFilter] = useState<string>('');
+  const [qcReadyCount, setQcReadyCount] = useState<number>(0);
 
   // Selection state for multiple records print
   const [selectedPanelIds, setSelectedPanelIds] = useState<Set<string>>(new Set());
@@ -180,18 +181,27 @@ export default function HomePage() {
     try {
       const activeStart = isProdCustomDate ? prodStartDate : undefined;
       const activeEnd = isProdCustomDate ? prodEndDate : undefined;
-      const [cards, lines, reworks, audits, analytics] = await Promise.all([
+      const [cards, lines, reworks, audits, analytics, qcRes] = await Promise.all([
         jobCardService.getAllJobCards(),
         assemblyLineService.getAll(),
         reworkService.getAllReworkLogs(),
         auditService.getAuditLogs(50),
         analyticsService.getDashboardAnalytics(isProdCustomDate ? 'custom' : prodPeriod, activeStart, activeEnd),
+        supabaseQC.from('qc_records').select('job_card_no, serial_no, stage, status').eq('stage', 'Final QC').eq('status', 'Accepted'),
       ]);
       setJobCards(cards);
       setAssemblyLines(lines);
       setReworkLogs(reworks);
       setAuditLogs(audits);
       setAnalyticsData(analytics);
+
+      const acceptedFinalSet = new Set(
+        (qcRes.data || []).flatMap((r: any) => [r.job_card_no, r.serial_no].filter(Boolean))
+      );
+      const readyCnt = cards.filter(
+        (c) => c.current_stage_idx >= 7 && c.status !== 'dispatched' && !acceptedFinalSet.has(c.job_card_no)
+      ).length;
+      setQcReadyCount(readyCnt);
     } catch (e) {
       console.error('Failed to load application data', e);
     } finally {
@@ -613,6 +623,7 @@ export default function HomePage() {
             setImportExportTab('export');
             setIsImportExportModalOpen(true);
           }}
+          qcReadyCount={qcReadyCount}
         />
 
         {/* Welcome Toast Notification Banner */}

@@ -33,12 +33,14 @@ import {
   Check,
   ClipboardList,
   Sparkles,
-  Link as LinkIcon
+  Link as LinkIcon,
+  Bell,
+  Zap
 } from 'lucide-react';
 
 export function QCManagementView() {
   const { currentUser, isAdmin, isDeveloper, isQCInspector } = useAuth();
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'shop-floor' | 'registers' | 'reports'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'qc-ready' | 'shop-floor' | 'registers' | 'reports'>('dashboard');
 
   // Filter Period States
   const [period, setPeriod] = useState<string>('30d');
@@ -72,6 +74,10 @@ export function QCManagementView() {
   const [isWizardOpen, setIsWizardOpen] = useState<boolean>(false);
   const [editingItem, setEditingItem] = useState<QCItemForm | null>(null);
   const [editingSavedRecord, setEditingSavedRecord] = useState<boolean>(false);
+  const [preselectedJobCard, setPreselectedJobCard] = useState<JobCard | null>(null);
+  const [directSaveFromQCReady, setDirectSaveFromQCReady] = useState<boolean>(false);
+  const [qcReadySearch, setQcReadySearch] = useState<string>('');
+  const [allTimeQCRecords, setAllTimeQCRecords] = useState<any[]>([]);
   const [printChecklistData, setPrintChecklistData] = useState<QCChecklistData | null>(null);
   const [isPrintChecklistOpen, setIsPrintChecklistOpen] = useState<boolean>(false);
   const [saveStatusMsg, setSaveStatusMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -95,6 +101,9 @@ export function QCManagementView() {
 
       const reg = await qcService.getAllRegisters(isCustomDate ? 'custom' : period, activeStart, activeEnd);
       setAllRegisters(reg);
+
+      const allReg = await qcService.getAllRegisters('all');
+      setAllTimeQCRecords(allReg.qcRecords);
 
       const jcs = await jobCardService.getAllJobCards();
       setProductionJobCards(jcs);
@@ -152,7 +161,7 @@ export function QCManagementView() {
     }
   };
 
-  // Shop Floor: Save Stage Item (or Update Saved Record after Correction)
+  // Shop Floor: Save Stage Item (or Update Saved Record after Correction, or Direct Save from QC Ready)
   const handleSaveStagedItem = async (item: QCItemForm) => {
     if (editingSavedRecord && item.log_id && item.id) {
       try {
@@ -163,6 +172,81 @@ export function QCManagementView() {
       } catch (err: any) {
         console.error('Failed to update QC record after correction', err);
         alert('Error updating QC record: ' + err.message);
+      }
+      return;
+    }
+
+    if (directSaveFromQCReady) {
+      setIsSavingLog(true);
+      try {
+        const inspector = employeeName.trim() || currentUser?.full_name || 'QC Inspector';
+        const qcRecordsPayload: QCRecord[] = [
+          {
+            id: item.id,
+            log_id: '',
+            stage: item.stage,
+            item_name: item.item_name,
+            category: item.category,
+            in_out: item.in_out,
+            serial_no: item.serial_no,
+            job_card_no: item.job_card_no || item.serial_no,
+            team_vendor: item.team_vendor,
+            client: item.client,
+            qty: item.qty,
+            docs: item.docs,
+            inspection_time: item.inspection_time,
+            status: item.status,
+            remarks: item.remarks,
+            checklist_data: item.checklist_data || null,
+          },
+        ];
+
+        const reworksPayload: ReworkRecord[] = item.reworkDraft
+          ? [
+              {
+                id: `rw-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+                log_id: '',
+                qc_record_id: item.id,
+                job_card_no: item.job_card_no || item.serial_no,
+                issue_date: new Date().toISOString().substring(0, 10),
+                item_name: item.reworkDraft.item_name || item.item_name,
+                team_vendor: item.reworkDraft.team_vendor || item.team_vendor,
+                stage: item.reworkDraft.stage || 'Testing',
+                defect_type: item.reworkDraft.defect_type || (item.status === 'Rejected' ? 'Rejected' : 'Rework'),
+                qty: item.reworkDraft.qty || item.qty,
+                reason: item.reworkDraft.reason || 'Defect noted during Final QC',
+                root_cause: item.reworkDraft.root_cause || '',
+                action_taken: item.reworkDraft.action_taken || '',
+                corrective_action: item.reworkDraft.corrective_action || '',
+                verification_status: item.reworkDraft.verification_status || 'Pending',
+              },
+            ]
+          : [];
+
+        await qcService.saveLog({
+          id: `synchro-qc-ready-${Date.now()}`,
+          entry_date: new Date().toISOString().substring(0, 10),
+          employee_name: inspector,
+          department: department.trim() || 'Quality Assurance',
+          is_weekly: false,
+          created_by: currentUser?.id,
+          qc_records: qcRecordsPayload,
+          reworks: reworksPayload,
+        });
+
+        setDirectSaveFromQCReady(false);
+        setPreselectedJobCard(null);
+        setSaveStatusMsg({
+          text: `✓ Final QC saved for ${item.serial_no} (${item.status})!`,
+          type: 'success',
+        });
+        await loadData();
+        setTimeout(() => setSaveStatusMsg(null), 4000);
+      } catch (err: any) {
+        console.error('Error saving direct QC Ready inspection:', err);
+        alert('Error saving QC inspection: ' + err.message);
+      } finally {
+        setIsSavingLog(false);
       }
       return;
     }
@@ -319,6 +403,30 @@ export function QCManagementView() {
     return matchSearch && matchStatus;
   });
 
+  // Panels that finished Stickering & Labeling (stage_idx >= 7) and are awaiting Final QC Accepted
+  const qcReadyPanels = productionJobCards.filter((jc) => {
+    if (jc.current_stage_idx < 7) return false;
+    if (jc.status === 'dispatched') return false;
+    const alreadyAcceptedFinal = allTimeQCRecords.some(
+      (q) =>
+        (q.job_card_no === jc.job_card_no || q.serial_no === jc.job_card_no) &&
+        q.stage === 'Final QC' &&
+        q.status === 'Accepted'
+    );
+    return !alreadyAcceptedFinal;
+  });
+
+  const filteredQCReadyPanels = qcReadyPanels.filter((jc) => {
+    const s = qcReadySearch.trim().toLowerCase();
+    if (!s) return true;
+    return (
+      jc.job_card_no?.toLowerCase().includes(s) ||
+      jc.product_name?.toLowerCase().includes(s) ||
+      jc.customer_code?.toLowerCase().includes(s) ||
+      jc.assemblyLine?.toLowerCase().includes(s)
+    );
+  });
+
   return (
     <div className="w-full max-w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-8 space-y-4 sm:space-y-5 animate-in fade-in overflow-x-hidden">
       {/* Top Header Bar */}
@@ -364,6 +472,34 @@ export function QCManagementView() {
         </div>
       </div>
 
+      {/* Live Notification Alert when Production Panels finish Stickering & Labeling */}
+      {qcReadyPanels.length > 0 && activeTab !== 'qc-ready' && (
+        <div className="bg-gradient-to-r from-amber-50 via-orange-50 to-amber-50 border border-amber-300 rounded-2xl p-3.5 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden animate-in fade-in">
+          <div className="flex items-center space-x-3">
+            <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs animate-pulse">
+              <Bell className="w-5 h-5" />
+            </div>
+            <div>
+              <h4 className="text-xs sm:text-sm font-extrabold text-amber-950">
+                {qcReadyPanels.length} Panel{qcReadyPanels.length > 1 ? 's' : ''} Ready for Final QC Inspection!
+              </h4>
+              <p className="text-[11px] text-amber-800">
+                Stickering &amp; Labeling completed in Production — ready for F-QC-04 checksheet &amp; testing clearance.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('qc-ready')}
+            className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-xs transition flex items-center justify-center space-x-1.5 shrink-0"
+          >
+            <Zap className="w-4 h-4" />
+            <span>Open QC Ready Queue ({qcReadyPanels.length})</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* QC Sub-Navigation Tabs (Desktop & Tablet) */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-2 print:hidden">
         <div className="hidden md:flex flex-wrap gap-1.5 sm:gap-2">
@@ -377,6 +513,29 @@ export function QCManagementView() {
           >
             <Microscope className="w-4 h-4" />
             <span>QC Dashboard &amp; Analytics</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('qc-ready')}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 ${
+              activeTab === 'qc-ready'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : qcReadyPanels.length > 0
+                ? 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-300'
+                : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200'
+            }`}
+          >
+            <Bell className="w-4 h-4" />
+            <span>QC Ready</span>
+            {qcReadyPanels.length > 0 && (
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
+                  activeTab === 'qc-ready' ? 'bg-white text-amber-700' : 'bg-amber-600 text-white'
+                }`}
+              >
+                {qcReadyPanels.length}
+              </span>
+            )}
           </button>
 
           <button
@@ -650,6 +809,122 @@ export function QCManagementView() {
               </table>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ================= VIEW 1.5: QC READY QUEUE ================= */}
+      {activeTab === 'qc-ready' && (
+        <div className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200/90 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
+            <div>
+              <h3 className="font-bold text-slate-900 text-base flex items-center space-x-2">
+                <Bell className="w-5 h-5 text-amber-600" />
+                <span>QC Ready Queue (Stickering &amp; Labeling Completed)</span>
+              </h3>
+              <p className="text-xs text-slate-500">
+                Panels that finished Label / Sticker Fixing and are awaiting Final QC F-QC-04 Inspection
+              </p>
+            </div>
+
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                placeholder="Search Job Card No or Panel Name..."
+                value={qcReadySearch}
+                onChange={(e) => setQcReadySearch(e.target.value)}
+                className="w-full pl-9 pr-3 py-1.5 rounded-xl text-xs bg-slate-50 border border-slate-200 text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {saveStatusMsg && (
+            <div
+              className={`p-3 rounded-2xl text-xs font-semibold flex items-center space-x-2 ${
+                saveStatusMsg.type === 'success'
+                  ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                  : 'bg-rose-50 border border-rose-200 text-rose-800'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{saveStatusMsg.text}</span>
+            </div>
+          )}
+
+          {filteredQCReadyPanels.length === 0 ? (
+            <div className="p-10 text-center space-y-2 border border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
+              <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
+              <h4 className="font-bold text-slate-800 text-sm">All Caught Up!</h4>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                No panels are currently waiting for Final QC. As soon as Production completes Stickering &amp; Labeling on any panel, it will appear here automatically.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+              {filteredQCReadyPanels.map((jc) => {
+                const latestRework = allTimeQCRecords.find(
+                  (q) =>
+                    (q.job_card_no === jc.job_card_no || q.serial_no === jc.job_card_no) &&
+                    q.stage === 'Final QC' &&
+                    q.status !== 'Accepted'
+                );
+
+                return (
+                  <div
+                    key={jc.id}
+                    className="border border-amber-200 bg-amber-50/20 rounded-2xl p-4 shadow-xs hover:shadow-md transition flex flex-col justify-between space-y-3"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-extrabold text-xs text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-lg border border-blue-200">
+                          {jc.job_card_no}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            latestRework
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-amber-100 text-amber-800 border-amber-300'
+                          }`}
+                        >
+                          {latestRework ? `Needs ${latestRework.status} Re-Check` : 'Ready for Final QC'}
+                        </span>
+                      </div>
+
+                      <h4 className="font-bold text-slate-900 text-sm leading-snug">{jc.product_name}</h4>
+                      <div className="text-[11px] text-slate-600 space-y-0.5">
+                        <p>
+                          <strong>Line:</strong> {jc.assemblyLine} • <strong>Stage:</strong>{' '}
+                          <span className="text-blue-700 font-semibold">{jc.current_stage}</span>
+                        </p>
+                        <p>
+                          <strong>Client:</strong> {jc.customer_code || 'Internal'} • <strong>Qty:</strong> {jc.lot_qty || 1}
+                        </p>
+                        <p>
+                          <strong>Supervisor:</strong> {jc.supervisor_name || '—'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingSavedRecord(false);
+                        setEditingItem(null);
+                        setPreselectedJobCard(jc);
+                        setDirectSaveFromQCReady(true);
+                        setIsWizardOpen(true);
+                      }}
+                      className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-xs transition flex items-center justify-center space-x-1.5"
+                    >
+                      <ClipboardList className="w-4 h-4" />
+                      <span>Perform Final QC (F-QC-04)</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -1245,9 +1520,12 @@ export function QCManagementView() {
         onClose={() => {
           setIsWizardOpen(false);
           setEditingSavedRecord(false);
+          setPreselectedJobCard(null);
+          setDirectSaveFromQCReady(false);
         }}
         onSave={handleSaveStagedItem}
         initialItem={editingItem}
+        preselectedJobCard={preselectedJobCard}
         productionJobCards={productionJobCards}
         defaultInspectorName={employeeName || currentUser?.full_name || ''}
       />
@@ -1272,16 +1550,16 @@ export function QCManagementView() {
         </button>
 
         <button
-          onClick={() => setActiveTab('shop-floor')}
-          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition relative ${
-            activeTab === 'shop-floor' ? 'text-blue-600 bg-blue-50' : 'text-slate-500'
+          onClick={() => setActiveTab('qc-ready')}
+          className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl text-[10px] font-bold transition relative ${
+            activeTab === 'qc-ready' ? 'text-amber-600 bg-amber-50' : 'text-slate-500'
           }`}
         >
-          <ClipboardList className="w-4 h-4 mb-0.5" />
-          <span>Entry</span>
-          {stagedItems.length > 0 && (
-            <span className="absolute -top-0.5 right-1 bg-emerald-500 text-white text-[9px] px-1 rounded-full">
-              {stagedItems.length}
+          <Bell className="w-4 h-4 mb-0.5" />
+          <span>QC Ready</span>
+          {qcReadyPanels.length > 0 && (
+            <span className="absolute -top-0.5 right-0.5 bg-amber-600 text-white text-[9px] px-1 rounded-full font-extrabold">
+              {qcReadyPanels.length}
             </span>
           )}
         </button>

@@ -38,6 +38,7 @@ interface QCItemWizardModalProps {
   onClose: () => void;
   onSave: (item: QCItemForm) => void;
   initialItem?: QCItemForm | null;
+  preselectedJobCard?: JobCard | null;
   productionJobCards?: JobCard[];
   defaultInspectorName?: string;
 }
@@ -52,6 +53,7 @@ export function QCItemWizardModal({
   onClose,
   onSave,
   initialItem,
+  preselectedJobCard,
   productionJobCards = [],
   defaultInspectorName = '',
 }: QCItemWizardModalProps) {
@@ -166,6 +168,39 @@ export function QCItemWizardModal({
         );
         // If editing a Rework/Rejected item, jump straight to checksheet so inspector can mark corrections
         setCurrentStep(initialItem.status !== 'Accepted' ? 2 : 1);
+      } else if (preselectedJobCard) {
+        setStage('Final QC');
+        setItemName(`${preselectedJobCard.product_name} (${preselectedJobCard.panel_type || 'Industrial Panel'})`);
+        setCategory(preselectedJobCard.panel_type || 'Power Distribution Panel');
+        setInOut(preselectedJobCard.panel_type?.toLowerCase().includes('outdoor') ? 'Outdoor' : 'Indoor');
+        setSerialNo(preselectedJobCard.job_card_no);
+        setSelectedJobCardNo(preselectedJobCard.job_card_no);
+        setTeamVendor(preselectedJobCard.assemblyLine || 'Assembly Line 1');
+        setClient(preselectedJobCard.customer_code || 'Internal Production');
+        setQty(preselectedJobCard.lot_qty || 1);
+        setDocs('Yes');
+        setInspectionTime(getLiveTimeString());
+        setStatus('Accepted');
+        setRemarks('');
+        setCurrentStep(2);
+        setDefectStage('Wiring');
+        setDefectQty(1);
+        setDefectReason('');
+        setRootCause('');
+        setActionTaken('');
+        setCorrectiveAction('');
+        setVerifStatus('Pending');
+        setChecklist(
+          createDefaultChecklistData({
+            clientNameCode: preselectedJobCard.customer_code || '',
+            panelType: preselectedJobCard.panel_type?.toLowerCase().includes('outdoor') ? 'Outdoor' : 'Indoor',
+            qty: preselectedJobCard.lot_qty || 1,
+            panelName: `${preselectedJobCard.product_name} (${preselectedJobCard.panel_type || 'Industrial Panel'})`,
+            panelSrNo: preselectedJobCard.job_card_no,
+            vendorName: preselectedJobCard.assemblyLine || '',
+            inspectorName: defaultInspectorName,
+          })
+        );
       } else {
         setStage('Final QC');
         setItemName('');
@@ -196,7 +231,7 @@ export function QCItemWizardModal({
       }
       setValidationError('');
     }
-  }, [isOpen, initialItem, defaultInspectorName]);
+  }, [isOpen, initialItem, preselectedJobCard, defaultInspectorName]);
 
   // Sync formalities metadata into checklist header
   const syncedChecklist: QCChecklistData = useMemo(
