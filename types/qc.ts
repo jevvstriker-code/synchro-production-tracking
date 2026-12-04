@@ -3,6 +3,41 @@ export type QCStage = 'Incoming QC' | 'In-Process QC' | 'Final QC';
 export type InOutType = 'Indoor' | 'Outdoor' | 'N/A';
 export type DefectType = 'Rework' | 'Rejected';
 export type VerificationStatus = 'Pending' | 'OK';
+export type CriticalityClass = 'C1' | 'C2' | 'C3';
+export type ChecklistItemVerdict = 'OK' | 'Not OK' | 'N/A' | '';
+
+export interface QCChecklistItemEntry {
+  id: string;
+  section: 'A' | 'B' | 'C' | 'D' | 'E';
+  srNo: string;
+  particulars: string;
+  criticality: CriticalityClass;
+  status: ChecklistItemVerdict;
+  observation: string;
+  reworkSign: string;
+}
+
+export interface QCChecklistData {
+  docNo: string;
+  revisionNo: string;
+  effectiveDate: string;
+  clientNameCode: string;
+  inspectionDate: string;
+  panelType: string;
+  qty: number;
+  panelName: string;
+  panelSrNo: string;
+  vendorName: string;
+  ctType?: string;
+  ctVA?: string;
+  ctRating?: string;
+  ctClass?: string;
+  ctSerialNo?: string;
+  inspectorName: string;
+  inspectorSign: string;
+  approvedBy: string;
+  items: QCChecklistItemEntry[];
+}
 
 export interface QCRecord {
   id: string;
@@ -20,6 +55,7 @@ export interface QCRecord {
   inspection_time: string;
   status: QCStatus;
   remarks: string;
+  checklist_data?: QCChecklistData | null;
   created_at?: string;
 }
 

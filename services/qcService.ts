@@ -182,6 +182,7 @@ export const qcService = {
           inspection_time: r.inspection_time || '10:00',
           status: validStatus,
           remarks: r.remarks || '',
+          checklist_data: r.checklist_data || null,
         };
       });
 
@@ -266,6 +267,46 @@ export const qcService = {
     const newStatus: VerificationStatus = currentStatus === 'OK' ? 'Pending' : 'OK';
     await this.updateRework(id, { verification_status: newStatus });
     return newStatus;
+  },
+
+  async updateQCRecordAfterCorrection(
+    recordId: string,
+    updates: Partial<QCRecord>
+  ): Promise<boolean> {
+    const { error } = await supabaseQC
+      .from('qc_records')
+      .update({
+        stage: updates.stage,
+        item_name: updates.item_name,
+        category: updates.category,
+        in_out: updates.in_out,
+        serial_no: updates.serial_no,
+        job_card_no: updates.job_card_no,
+        team_vendor: updates.team_vendor,
+        client: updates.client,
+        qty: updates.qty,
+        docs: updates.docs,
+        inspection_time: updates.inspection_time,
+        status: updates.status,
+        remarks: updates.remarks,
+        checklist_data: updates.checklist_data ?? null,
+      })
+      .eq('id', recordId);
+
+    if (error) throw error;
+
+    // If the record is now Accepted, automatically mark any linked rework rows as Verified OK
+    if (updates.status === 'Accepted') {
+      await supabaseQC
+        .from('reworks')
+        .update({
+          verification_status: 'OK',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('qc_record_id', recordId);
+    }
+
+    return true;
   },
 
   async getAllRegisters(period: string = 'all', startDate?: string, endDate?: string) {

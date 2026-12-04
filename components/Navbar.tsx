@@ -76,10 +76,11 @@ export function Navbar({ activeTab, setActiveTab, openScanner, openLoginModal, o
             <div>
               <div className="flex items-center space-x-1.5">
                 <span className="font-extrabold text-sm sm:text-base tracking-tight text-white font-sans">
-                  Synchro Electricals Pvt. Ltd.
+                  <span className="sm:hidden">Synchro</span>
+                  <span className="hidden sm:inline">Synchro Electricals Pvt. Ltd.</span>
                 </span>
               </div>
-              <p className="text-[10px] sm:text-xs text-blue-100 font-medium">
+              <p className="text-[10px] sm:text-xs text-blue-100 font-medium hidden sm:block">
                 Industrial Production &amp; Live QR Tracking
               </p>
             </div>
@@ -96,14 +97,14 @@ export function Navbar({ activeTab, setActiveTab, openScanner, openLoginModal, o
                   setPortalMode('production');
                   setActiveTab('dashboard');
                 }}
-                className={`px-3 sm:px-4 py-1.5 rounded-xl font-bold flex items-center space-x-1.5 transition-all text-xs ${
+                className={`px-2.5 sm:px-4 py-1.5 rounded-xl font-bold flex items-center space-x-1 transition-all text-[11px] sm:text-xs ${
                   portalMode === 'production'
                     ? 'bg-white text-blue-700 shadow-sm'
                     : 'text-blue-100 hover:text-white hover:bg-blue-600/50'
                 }`}
               >
                 <Factory className="w-3.5 h-3.5" />
-                <span className="tracking-wide">Production</span>
+                <span className="tracking-wide">Prod<span className="hidden sm:inline">uction</span></span>
               </button>
 
               {/* QC Mode Button */}
@@ -112,14 +113,14 @@ export function Navbar({ activeTab, setActiveTab, openScanner, openLoginModal, o
                   setPortalMode('qc');
                   setActiveTab('qc-management');
                 }}
-                className={`px-3 sm:px-4 py-1.5 rounded-xl font-bold flex items-center space-x-1.5 transition-all text-xs ${
+                className={`px-2.5 sm:px-4 py-1.5 rounded-xl font-bold flex items-center space-x-1 transition-all text-[11px] sm:text-xs ${
                   portalMode === 'qc'
                     ? 'bg-white text-blue-700 shadow-sm'
                     : 'text-blue-100 hover:text-white hover:bg-blue-600/50'
                 }`}
               >
                 <Microscope className="w-3.5 h-3.5" />
-                <span className="tracking-wide">QC Inspection</span>
+                <span className="tracking-wide">QC<span className="hidden sm:inline"> Inspection</span></span>
               </button>
             </div>
           ) : isFitter ? (
@@ -211,9 +212,9 @@ export function Navbar({ activeTab, setActiveTab, openScanner, openLoginModal, o
         </div>
       </div>
 
-      {/* Responsive Navigation Sub-bar (for screens where top bar is full, or in Production mode) */}
+      {/* Responsive Navigation Sub-bar (Mobile & Tablet screens where top bar is compact) */}
       {portalMode === 'production' && (
-        <div className="2xl:hidden flex overflow-x-auto px-3 py-1.5 bg-[#1e40af] border-t border-blue-500/30 space-x-1.5 scrollbar-none">
+        <div className="flex 2xl:hidden overflow-x-auto px-3 py-1.5 bg-[#1e40af] border-t border-blue-500/30 space-x-1.5 scrollbar-none">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -233,6 +234,55 @@ export function Navbar({ activeTab, setActiveTab, openScanner, openLoginModal, o
             );
           })}
         </div>
+      )}
+
+      {/* Native Mobile App Bottom Navigation Bar (Phone Screens < md) */}
+      {portalMode === 'production' && (
+        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] px-1.5 py-1 flex items-center justify-around">
+          {navItems.slice(0, 2).map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveTab(item.id)}
+                className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl text-[10px] font-bold transition ${
+                  isActive ? 'text-blue-600 bg-blue-50' : 'text-slate-500'
+                }`}
+              >
+                <Icon className="w-4 h-4 mb-0.5" />
+                <span className="truncate max-w-[60px]">{item.label.split(' ')[0]}</span>
+              </button>
+            );
+          })}
+
+          {/* Center Prominent Scan QR Button */}
+          <button
+            onClick={openScanner}
+            className="flex flex-col items-center justify-center -mt-4 bg-blue-600 hover:bg-blue-700 text-white w-14 h-14 rounded-2xl shadow-lg border-4 border-white active:scale-95 transition"
+            title="Scan QR"
+          >
+            <Camera className="w-5 h-5" />
+            <span className="text-[9px] font-extrabold mt-0.5">SCAN</span>
+          </button>
+
+          {navItems.slice(2, 4).map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveTab(item.id)}
+                className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl text-[10px] font-bold transition ${
+                  isActive ? 'text-blue-600 bg-blue-50' : 'text-slate-500'
+                }`}
+              >
+                <Icon className="w-4 h-4 mb-0.5" />
+                <span className="truncate max-w-[60px]">{item.label.split(' ')[0]}</span>
+              </button>
+            );
+          })}
+        </nav>
       )}
     </header>
   );

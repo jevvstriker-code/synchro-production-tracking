@@ -633,7 +633,7 @@ export default function HomePage() {
         )}
 
         {/* Main Container */}
-        <main className="flex-1 w-full max-w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 overflow-y-auto">
+        <main className="flex-1 w-full max-w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-6 overflow-y-auto">
         {portalMode === 'qc' ? (
           <QCManagementView />
         ) : !isAdmin && !canView(activeTab) ? (

@@ -280,10 +280,24 @@ export function AdminPortalView() {
 
   const handleRoleChange = (newRole: UserRole) => {
     setFormRole(newRole);
+    const isAdminOrDev = newRole === 'admin' || newRole === 'developer';
+    const isQC = newRole === 'qc_inspector';
+    const isViewer = newRole === 'dashboard_viewer';
+    const isSup = newRole === 'supervisor';
     setFormPermissions((prev) => ({
       ...prev,
-      can_create_job_cards: newRole === 'supervisor' || newRole === 'admin' || newRole === 'developer' || newRole === 'ppc',
-      can_update_stages: true,
+      view_dashboard: true,
+      view_job_cards: !isViewer,
+      view_assembly_lines: !isViewer,
+      view_reports: isAdminOrDev || isSup || isQC || isViewer,
+      view_team_performance: isAdminOrDev || isViewer,
+      view_audit_trail: isAdminOrDev,
+      view_qc_shop_floor: isAdminOrDev || isQC,
+      view_qc_registers: isAdminOrDev || isQC || isSup || isViewer,
+      view_qc_reports: isAdminOrDev || isQC || isViewer,
+      can_log_rework: isAdminOrDev || isQC || isSup,
+      can_create_job_cards: isSup || isAdminOrDev || newRole === 'ppc',
+      can_update_stages: !isViewer,
       requires_admin_approval: false,
     }));
   };
@@ -597,7 +611,7 @@ export function AdminPortalView() {
                   <th className="py-3 px-4">Username</th>
                   <th className="py-3 px-4">Role</th>
                   <th className="py-3 px-4">Mobile Quick PIN</th>
-                  <th className="py-3 px-4">Phone No</th>
+                  <th className="py-3 px-4">Access &amp; QC Permissions</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
@@ -637,9 +651,44 @@ export function AdminPortalView() {
                       </td>
                       <td className="py-3.5 px-4 font-mono font-semibold text-slate-800">
                         {u.pin_code}
+                        {u.phone && <span className="block text-[10px] font-sans font-normal text-slate-400">{u.phone}</span>}
                       </td>
-                      <td className="py-3.5 px-4 text-slate-500">
-                        {u.phone || '—'}
+                      <td className="py-3.5 px-4">
+                        <div className="flex flex-wrap gap-1 max-w-xs">
+                          {u.role === 'admin' || u.role === 'developer' ? (
+                            <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-bold">
+                              Full Production + QC + Admin
+                            </span>
+                          ) : (
+                            <>
+                              {u.permissions?.can_update_stages !== false && u.role !== 'dashboard_viewer' && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-semibold">
+                                  Stage Update
+                                </span>
+                              )}
+                              {(u.permissions?.can_create_job_cards || u.role === 'supervisor' || u.role === 'ppc') && u.role !== 'fitter' && (
+                                <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[9px] font-semibold">
+                                  Create JC/QR
+                                </span>
+                              )}
+                              {(u.permissions?.view_qc_shop_floor || u.role === 'qc_inspector') && (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-semibold">
+                                  QC Checksheet
+                                </span>
+                              )}
+                              {(u.permissions?.view_qc_registers || u.role === 'qc_inspector' || u.role === 'supervisor' || u.role === 'dashboard_viewer') && (
+                                <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[9px] font-semibold">
+                                  QC Registers
+                                </span>
+                              )}
+                              {(u.permissions?.view_qc_reports || u.role === 'qc_inspector' || u.role === 'dashboard_viewer') && (
+                                <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 text-[9px] font-semibold">
+                                  QC Reports
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3.5 px-4">
                         <button
@@ -1578,7 +1627,7 @@ export function AdminPortalView() {
                   </label>
 
                   <div className="text-[11px] font-semibold text-slate-500 pt-1">
-                    Allowed View Sections:
+                    Production View Sections:
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     {[
@@ -1601,6 +1650,33 @@ export function AdminPortalView() {
                             })
                           }
                           className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        />
+                        <span className="text-slate-700 text-[11px]">{item.label}</span>
+                      </label>
+                    ))}
+                  </div>
+
+                  <div className="text-[11px] font-semibold text-indigo-700 pt-2 border-t border-slate-200">
+                    Quality Control (QC) &amp; Checksheet Access:
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    {[
+                      { key: 'view_qc_shop_floor', label: 'QC Checksheet & Entry' },
+                      { key: 'view_qc_registers', label: 'QC & Defect Registers' },
+                      { key: 'view_qc_reports', label: 'QC Analytics & A4 Reports' },
+                      { key: 'can_log_rework', label: 'Log QC Rework / Rejection' },
+                    ].map((item) => (
+                      <label key={item.key} className="flex items-center space-x-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={!!formPermissions[item.key as keyof UserPermissions]}
+                          onChange={(e) =>
+                            setFormPermissions({
+                              ...formPermissions,
+                              [item.key]: e.target.checked,
+                            })
+                          }
+                          className="h-3.5 w-3.5 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
                         />
                         <span className="text-slate-700 text-[11px]">{item.label}</span>
                       </label>

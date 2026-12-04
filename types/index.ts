@@ -147,8 +147,8 @@ export const PRODUCTION_STAGES: ProductionStageDef[] = [
   { name: "Busbar Assembly", description: "Copper/aluminum busbar cutting, bending, sleeving & torquing", standardDurationHrs: 4 },
   { name: "Wiring", description: "Control, power & auxiliary harness wiring and ferrule marking", standardDurationHrs: 5 },
   { name: "Isolation Work", description: "Phase barriers, shrouding, clearances & creepage protection", standardDurationHrs: 2 },
-  { name: "Testing", description: "Dielectric HV test, insulation resistance, secondary injection", standardDurationHrs: 3 },
   { name: "Label / Sticker Fixing", description: "Warning labels, terminal markers, mimic diagrams & rating plates", standardDurationHrs: 1 },
+  { name: "Testing", description: "Dielectric HV test, insulation resistance, secondary injection", standardDurationHrs: 3 },
   { name: "Packing", description: "Polythene wrapping, edge cushioning & wooden crating", standardDurationHrs: 2 },
   { name: "Customer Confirmation for Dispatch", description: "Pre-dispatch inspection report & customer clearance approval", standardDurationHrs: 1 },
   { name: "Dispatch", description: "Gate pass generation, vehicle loading & handover", standardDurationHrs: 1 }

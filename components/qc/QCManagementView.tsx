@@ -4,13 +4,15 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/components/AuthContext';
 import { qcService } from '@/services/qcService';
 import { jobCardService } from '@/services/jobCardService';
-import { QCLog, QCRecord, ReworkRecord, QCDashboardMetrics, VerificationStatus, QCStatus } from '@/types/qc';
+import { QCLog, QCRecord, ReworkRecord, QCDashboardMetrics, VerificationStatus, QCStatus, QCChecklistData } from '@/types/qc';
 import { JobCard } from '@/types';
 import { MetricsCards } from '@/components/qc/MetricsCards';
 import { ProcessDoughnutChart } from '@/components/qc/ProcessDoughnutChart';
 import { StageBarChart } from '@/components/qc/StageBarChart';
 import { DrilldownModal } from '@/components/qc/DrilldownModal';
 import { QCItemWizardModal, QCItemForm } from '@/components/qc/QCItemWizardModal';
+import { PrintableQCChecklistModal } from '@/components/qc/PrintableQCChecklistModal';
+import { createDefaultChecklistData } from '@/data/qcChecklistTemplate';
 import {
   Microscope,
   Calendar,
@@ -69,6 +71,9 @@ export function QCManagementView() {
   const [stagedItems, setStagedItems] = useState<QCItemForm[]>([]);
   const [isWizardOpen, setIsWizardOpen] = useState<boolean>(false);
   const [editingItem, setEditingItem] = useState<QCItemForm | null>(null);
+  const [editingSavedRecord, setEditingSavedRecord] = useState<boolean>(false);
+  const [printChecklistData, setPrintChecklistData] = useState<QCChecklistData | null>(null);
+  const [isPrintChecklistOpen, setIsPrintChecklistOpen] = useState<boolean>(false);
   const [saveStatusMsg, setSaveStatusMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [isSavingLog, setIsSavingLog] = useState<boolean>(false);
 
@@ -147,8 +152,21 @@ export function QCManagementView() {
     }
   };
 
-  // Shop Floor: Save Stage Item
-  const handleSaveStagedItem = (item: QCItemForm) => {
+  // Shop Floor: Save Stage Item (or Update Saved Record after Correction)
+  const handleSaveStagedItem = async (item: QCItemForm) => {
+    if (editingSavedRecord && item.log_id && item.id) {
+      try {
+        await qcService.updateQCRecordAfterCorrection(item.id, item);
+        setEditingSavedRecord(false);
+        setEditingItem(null);
+        await loadData();
+      } catch (err: any) {
+        console.error('Failed to update QC record after correction', err);
+        alert('Error updating QC record: ' + err.message);
+      }
+      return;
+    }
+
     setStagedItems((prev) => {
       const idx = prev.findIndex((i) => i.id === item.id);
       if (idx >= 0) {
@@ -158,6 +176,33 @@ export function QCManagementView() {
       }
       return [...prev, item];
     });
+  };
+
+  const handleOpenPrintChecklistForRecord = (q: any) => {
+    const data: QCChecklistData =
+      q.checklist_data ||
+      createDefaultChecklistData({
+        clientNameCode: q.client || '',
+        inspectionDate: q.log_date || new Date().toISOString().substring(0, 10),
+        panelType: q.in_out || 'Indoor',
+        qty: q.qty || 1,
+        panelName: q.item_name || '',
+        panelSrNo: q.serial_no || q.job_card_no || '',
+        vendorName: q.team_vendor || '',
+        inspectorName: q.employee_name || '',
+      });
+    setPrintChecklistData(data);
+    setIsPrintChecklistOpen(true);
+  };
+
+  const handleOpenEditSavedRecord = (q: any) => {
+    const linkedRework = allRegisters.reworks.find((r) => r.qc_record_id === q.id);
+    setEditingSavedRecord(true);
+    setEditingItem({
+      ...q,
+      reworkDraft: linkedRework || undefined,
+    });
+    setIsWizardOpen(true);
   };
 
   const handleDeleteStagedItem = (id: string) => {
@@ -618,6 +663,7 @@ export function QCManagementView() {
             </div>
             <button
               onClick={() => {
+                setEditingSavedRecord(false);
                 setEditingItem(null);
                 setIsWizardOpen(true);
               }}
@@ -818,58 +864,140 @@ export function QCManagementView() {
 
           {/* Sub-Tab A: Master QC Register */}
           {registerSubTab === 'qc' && (
-            <div className="border border-slate-200 rounded-xl overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 text-slate-500 text-[11px] font-bold uppercase tracking-wider border-b border-slate-200">
-                    <th className="p-3">Log Date</th>
-                    <th className="p-3">Stage</th>
-                    <th className="p-3">Item / Panel</th>
-                    <th className="p-3">Serial # / JC</th>
-                    <th className="p-3">Client</th>
-                    <th className="p-3">Vendor</th>
-                    <th className="p-3">Qty</th>
-                    <th className="p-3">Verdict</th>
-                    <th className="p-3">Inspector</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {filteredQCRecords.length === 0 ? (
-                    <tr>
-                      <td colSpan={9} className="p-8 text-center text-slate-500">
-                        No records match the active criteria.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredQCRecords.map((q, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/70 transition">
-                        <td className="p-3 whitespace-nowrap">{q.log_date}</td>
-                        <td className="p-3 font-semibold text-slate-800">{q.stage}</td>
-                        <td className="p-3 font-bold text-slate-900">{q.item_name}</td>
-                        <td className="p-3 font-mono text-blue-600">{q.serial_no || '-'}</td>
-                        <td className="p-3 text-slate-600">{q.client || '-'}</td>
-                        <td className="p-3 text-slate-600">{q.team_vendor || '-'}</td>
-                        <td className="p-3 font-bold text-slate-900">{q.qty}</td>
-                        <td className="p-3">
-                          <span
-                            className={`px-2 py-0.5 rounded-full font-bold text-[10px] border ${
-                              q.status === 'Accepted'
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : q.status === 'Rework'
-                                ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                : 'bg-rose-50 text-rose-700 border-rose-200'
-                            }`}
-                          >
-                            {q.status}
+            <>
+              {/* Mobile Card View */}
+              <div className="md:hidden space-y-2.5">
+                {filteredQCRecords.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-500 border border-slate-200 rounded-xl">
+                    No records match the active criteria.
+                  </div>
+                ) : (
+                  filteredQCRecords.map((q, idx) => (
+                    <div key={idx} className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50/50 space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="font-mono text-[11px] font-bold text-blue-600">
+                            {q.serial_no || q.job_card_no || '—'}
                           </span>
+                          <h4 className="font-bold text-slate-900 text-sm">{q.item_name}</h4>
+                          <p className="text-[11px] text-slate-500">
+                            {q.log_date} • {q.stage} • {q.client || 'Internal'}
+                          </p>
+                        </div>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] border shrink-0 ${
+                            q.status === 'Accepted'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : q.status === 'Rework'
+                              ? 'bg-amber-50 text-amber-700 border-amber-200'
+                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}
+                        >
+                          {q.status}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-200/80 gap-2">
+                        <span className="text-[11px] text-slate-500">Inspector: {q.employee_name}</span>
+                        <div className="flex items-center space-x-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPrintChecklistForRecord(q)}
+                            className="px-2.5 py-1.5 bg-white border border-slate-300 text-slate-700 rounded-xl text-[11px] font-semibold flex items-center space-x-1"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Print F-QC-04</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditSavedRecord(q)}
+                            className="px-2.5 py-1.5 bg-blue-600 text-white rounded-xl text-[11px] font-bold flex items-center space-x-1"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>{q.status !== 'Accepted' ? 'Update Correction' : 'Edit'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Desktop Table View */}
+              <div className="hidden md:block border border-slate-200 rounded-xl overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-500 text-[11px] font-bold uppercase tracking-wider border-b border-slate-200">
+                      <th className="p-3">Log Date</th>
+                      <th className="p-3">Stage</th>
+                      <th className="p-3">Item / Panel</th>
+                      <th className="p-3">Serial # / JC</th>
+                      <th className="p-3">Client</th>
+                      <th className="p-3">Vendor</th>
+                      <th className="p-3">Qty</th>
+                      <th className="p-3">Verdict</th>
+                      <th className="p-3">Inspector</th>
+                      <th className="p-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-slate-700">
+                    {filteredQCRecords.length === 0 ? (
+                      <tr>
+                        <td colSpan={10} className="p-8 text-center text-slate-500">
+                          No records match the active criteria.
                         </td>
-                        <td className="p-3 text-slate-500">{q.employee_name}</td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    ) : (
+                      filteredQCRecords.map((q, idx) => (
+                        <tr key={idx} className="hover:bg-slate-50/70 transition">
+                          <td className="p-3 whitespace-nowrap">{q.log_date}</td>
+                          <td className="p-3 font-semibold text-slate-800">{q.stage}</td>
+                          <td className="p-3 font-bold text-slate-900">{q.item_name}</td>
+                          <td className="p-3 font-mono text-blue-600">{q.serial_no || '-'}</td>
+                          <td className="p-3 text-slate-600">{q.client || '-'}</td>
+                          <td className="p-3 text-slate-600">{q.team_vendor || '-'}</td>
+                          <td className="p-3 font-bold text-slate-900">{q.qty}</td>
+                          <td className="p-3">
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-bold text-[10px] border ${
+                                q.status === 'Accepted'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : q.status === 'Rework'
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200'
+                              }`}
+                            >
+                              {q.status}
+                            </span>
+                          </td>
+                          <td className="p-3 text-slate-500">{q.employee_name}</td>
+                          <td className="p-3 text-right whitespace-nowrap space-x-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPrintChecklistForRecord(q)}
+                              className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold inline-flex items-center space-x-1"
+                              title="Print F-QC-04 Checksheet"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>Print</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditSavedRecord(q)}
+                              className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-[11px] font-semibold inline-flex items-center space-x-1"
+                              title="Inspect / Update After Correction"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>{q.status !== 'Accepted' ? 'Update' : 'Edit'}</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
 
           {/* Sub-Tab B: Defect Monitoring Register */}
@@ -1061,10 +1189,21 @@ export function QCManagementView() {
       {/* Shop Floor Item Wizard */}
       <QCItemWizardModal
         isOpen={isWizardOpen}
-        onClose={() => setIsWizardOpen(false)}
+        onClose={() => {
+          setIsWizardOpen(false);
+          setEditingSavedRecord(false);
+        }}
         onSave={handleSaveStagedItem}
         initialItem={editingItem}
         productionJobCards={productionJobCards}
+        defaultInspectorName={employeeName || currentUser?.full_name || ''}
+      />
+
+      {/* Printable F-QC-04 Checksheet Modal */}
+      <PrintableQCChecklistModal
+        isOpen={isPrintChecklistOpen}
+        onClose={() => setIsPrintChecklistOpen(false)}
+        checklistData={printChecklistData}
       />
     </div>
   );
