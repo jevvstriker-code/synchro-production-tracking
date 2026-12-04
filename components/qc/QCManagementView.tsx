@@ -320,24 +320,24 @@ export function QCManagementView() {
   });
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5 animate-in fade-in">
+    <div className="w-full max-w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-8 space-y-4 sm:space-y-5 animate-in fade-in overflow-x-hidden">
       {/* Top Header Bar */}
-      <div className="bg-white rounded-2xl p-5 sm:p-6 shadow-xs border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center space-x-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 shadow-xs shrink-0">
-            <Microscope className="w-6 h-6" />
+      <div className="bg-white rounded-2xl p-4 sm:p-6 shadow-xs border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 print:hidden">
+        <div className="flex items-center space-x-3 min-w-0">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 shadow-xs shrink-0">
+            <Microscope className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
-          <div>
-            <div className="flex items-center space-x-2">
-              <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-                Quality Control &amp; Testing Management
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+                Quality Control &amp; Testing
               </h2>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
                 PostgreSQL Synced
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Shop floor quality inspection, defect rectification registers &amp; in-process panel testing
+            <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">
+              Shop floor inspection, defect registers &amp; F-QC-04 checksheets
             </p>
           </div>
         </div>
@@ -364,9 +364,9 @@ export function QCManagementView() {
         </div>
       </div>
 
-      {/* QC Sub-Navigation Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-2">
-        <div className="flex flex-wrap gap-1.5 sm:gap-2">
+      {/* QC Sub-Navigation Tabs (Desktop & Tablet) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-2 print:hidden">
+        <div className="hidden md:flex flex-wrap gap-1.5 sm:gap-2">
           <button
             onClick={() => setActiveTab('dashboard')}
             className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 ${
@@ -1002,8 +1002,53 @@ export function QCManagementView() {
 
           {/* Sub-Tab B: Defect Monitoring Register */}
           {registerSubTab === 'defects' && (
-            <div className="border border-slate-200 rounded-xl overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+            <>
+              {/* Mobile Card View */}
+              <div className="md:hidden space-y-2.5">
+                {filteredReworks.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-500 border border-slate-200 rounded-xl">
+                    No defects found.
+                  </div>
+                ) : (
+                  filteredReworks.map((r, idx) => (
+                    <div key={idx} className="border border-rose-200/80 rounded-2xl p-3.5 bg-rose-50/30 space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="text-[10px] font-semibold text-slate-500">
+                            {r.issue_date} • {r.stage} • Qty: {r.qty}
+                          </span>
+                          <h4 className="font-bold text-slate-900 text-sm">{r.item_name}</h4>
+                          <p className="font-semibold text-rose-600 text-xs mt-0.5">{r.reason}</p>
+                        </div>
+                      </div>
+                      {(r.root_cause || r.action_taken || r.corrective_action) && (
+                        <div className="text-[11px] text-slate-600 space-y-0.5 pt-1 border-t border-rose-100">
+                          {r.root_cause && <p><strong>Root Cause:</strong> {r.root_cause}</p>}
+                          {r.action_taken && <p><strong>Action:</strong> {r.action_taken}</p>}
+                          {r.corrective_action && <p className="text-emerald-700"><strong>Corrective:</strong> {r.corrective_action}</p>}
+                        </div>
+                      )}
+                      <div className="pt-1.5 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleVerification(r.id, r.verification_status)}
+                          className={`px-3 py-1.5 rounded-xl font-bold text-[11px] transition shadow-xs border ${
+                            r.verification_status === 'OK'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}
+                        >
+                          {r.verification_status === 'OK' ? '✓ VERIFIED OK' : '⏳ MARK VERIFIED OK'}
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Desktop Table View */}
+              <div className="hidden md:block border border-slate-200 rounded-xl overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 text-rose-600 text-[11px] font-bold uppercase tracking-wider border-b border-rose-100">
                     <th className="p-3">Issue Date</th>
@@ -1059,6 +1104,7 @@ export function QCManagementView() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </div>
       )}
@@ -1212,6 +1258,67 @@ export function QCManagementView() {
         onClose={() => setIsPrintChecklistOpen(false)}
         checklistData={printChecklistData}
       />
+
+      {/* Native Mobile App Bottom Navigation Bar for QC Mode (Phone Screens < md) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] px-2 py-1.5 flex items-center justify-around print:hidden">
+        <button
+          onClick={() => setActiveTab('dashboard')}
+          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition ${
+            activeTab === 'dashboard' ? 'text-blue-600 bg-blue-50' : 'text-slate-500'
+          }`}
+        >
+          <Microscope className="w-4 h-4 mb-0.5" />
+          <span>Analytics</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('shop-floor')}
+          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition relative ${
+            activeTab === 'shop-floor' ? 'text-blue-600 bg-blue-50' : 'text-slate-500'
+          }`}
+        >
+          <ClipboardList className="w-4 h-4 mb-0.5" />
+          <span>Entry</span>
+          {stagedItems.length > 0 && (
+            <span className="absolute -top-0.5 right-1 bg-emerald-500 text-white text-[9px] px-1 rounded-full">
+              {stagedItems.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => {
+            setEditingSavedRecord(false);
+            setEditingItem(null);
+            setIsWizardOpen(true);
+          }}
+          className="flex flex-col items-center justify-center -mt-4 bg-blue-600 hover:bg-blue-700 text-white w-14 h-14 rounded-2xl shadow-lg border-4 border-white active:scale-95 transition"
+          title="New QC Inspection"
+        >
+          <Plus className="w-5 h-5" />
+          <span className="text-[9px] font-extrabold">QC</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('registers')}
+          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition ${
+            activeTab === 'registers' ? 'text-blue-600 bg-blue-50' : 'text-slate-500'
+          }`}
+        >
+          <Layers className="w-4 h-4 mb-0.5" />
+          <span>Registers</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('reports')}
+          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition ${
+            activeTab === 'reports' ? 'text-blue-600 bg-blue-50' : 'text-slate-500'
+          }`}
+        >
+          <Printer className="w-4 h-4 mb-0.5" />
+          <span>Dossier</span>
+        </button>
+      </nav>
     </div>
   );
 }

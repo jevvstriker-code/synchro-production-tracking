@@ -603,7 +603,57 @@ export function AdminPortalView() {
             </div>
           </div>
 
-          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+          {/* Mobile Card View for Staff Directory */}
+          <div className="md:hidden space-y-2.5">
+            {isLoading ? (
+              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">Loading accounts...</div>
+            ) : filteredUsers.length === 0 ? (
+              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">No staff accounts match search.</div>
+            ) : (
+              filteredUsers.map((u) => (
+                <div key={u.id} className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50/60 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="font-bold text-slate-900 text-sm truncate">{u.full_name}</h4>
+                      <p className="text-[11px] text-slate-500 font-mono">@{u.username} • PIN: <strong className="text-slate-800">{u.pin_code}</strong></p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                      {u.role.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                    <button
+                      onClick={() => handleToggleUserActive(u.id, u.is_active)}
+                      className="text-[11px] font-semibold"
+                    >
+                      {u.is_active ? (
+                        <span className="text-emerald-600 flex items-center"><CheckCircle className="w-3.5 h-3.5 mr-1" /> Active</span>
+                      ) : (
+                        <span className="text-red-500 flex items-center"><XCircle className="w-3.5 h-3.5 mr-1" /> Inactive</span>
+                      )}
+                    </button>
+                    <div className="flex items-center space-x-1.5">
+                      <button
+                        onClick={() => handleOpenEditUser(u)}
+                        className="px-2.5 py-1 bg-blue-600 text-white rounded-lg text-[11px] font-bold flex items-center space-x-1"
+                      >
+                        <Edit className="w-3 h-3" />
+                        <span>Permissions</span>
+                      </button>
+                      <button
+                        onClick={() => handleDeleteUser(u.id, u.username)}
+                        className="p-1.5 bg-rose-50 text-rose-600 rounded-lg"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-left border-collapse min-w-[700px] text-xs">
               <thead>
                 <tr className="bg-slate-50 text-slate-500 uppercase font-semibold text-[11px] tracking-wider border-b border-slate-200">
@@ -930,7 +980,57 @@ export function AdminPortalView() {
             </button>
           </div>
 
-          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+          {/* Mobile Card View for Staff Directory */}
+          <div className="md:hidden space-y-2.5">
+            {isLoading ? (
+              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">Loading accounts...</div>
+            ) : filteredUsers.length === 0 ? (
+              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">No staff accounts match search.</div>
+            ) : (
+              filteredUsers.map((u) => (
+                <div key={u.id} className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50/60 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="font-bold text-slate-900 text-sm truncate">{u.full_name}</h4>
+                      <p className="text-[11px] text-slate-500 font-mono">@{u.username} • PIN: <strong className="text-slate-800">{u.pin_code}</strong></p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                      {u.role.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                    <button
+                      onClick={() => handleToggleUserActive(u.id, u.is_active)}
+                      className="text-[11px] font-semibold"
+                    >
+                      {u.is_active ? (
+                        <span className="text-emerald-600 flex items-center"><CheckCircle className="w-3.5 h-3.5 mr-1" /> Active</span>
+                      ) : (
+                        <span className="text-red-500 flex items-center"><XCircle className="w-3.5 h-3.5 mr-1" /> Inactive</span>
+                      )}
+                    </button>
+                    <div className="flex items-center space-x-1.5">
+                      <button
+                        onClick={() => handleOpenEditUser(u)}
+                        className="px-2.5 py-1 bg-blue-600 text-white rounded-lg text-[11px] font-bold flex items-center space-x-1"
+                      >
+                        <Edit className="w-3 h-3" />
+                        <span>Permissions</span>
+                      </button>
+                      <button
+                        onClick={() => handleDeleteUser(u.id, u.username)}
+                        className="p-1.5 bg-rose-50 text-rose-600 rounded-lg"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 text-slate-500 uppercase font-semibold text-[11px] tracking-wider border-b border-slate-200">
@@ -1042,7 +1142,57 @@ export function AdminPortalView() {
           )}
 
           {/* 11 Stages Timestamp Table */}
-          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+          {/* Mobile Card View for Staff Directory */}
+          <div className="md:hidden space-y-2.5">
+            {isLoading ? (
+              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">Loading accounts...</div>
+            ) : filteredUsers.length === 0 ? (
+              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">No staff accounts match search.</div>
+            ) : (
+              filteredUsers.map((u) => (
+                <div key={u.id} className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50/60 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="font-bold text-slate-900 text-sm truncate">{u.full_name}</h4>
+                      <p className="text-[11px] text-slate-500 font-mono">@{u.username} • PIN: <strong className="text-slate-800">{u.pin_code}</strong></p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                      {u.role.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                    <button
+                      onClick={() => handleToggleUserActive(u.id, u.is_active)}
+                      className="text-[11px] font-semibold"
+                    >
+                      {u.is_active ? (
+                        <span className="text-emerald-600 flex items-center"><CheckCircle className="w-3.5 h-3.5 mr-1" /> Active</span>
+                      ) : (
+                        <span className="text-red-500 flex items-center"><XCircle className="w-3.5 h-3.5 mr-1" /> Inactive</span>
+                      )}
+                    </button>
+                    <div className="flex items-center space-x-1.5">
+                      <button
+                        onClick={() => handleOpenEditUser(u)}
+                        className="px-2.5 py-1 bg-blue-600 text-white rounded-lg text-[11px] font-bold flex items-center space-x-1"
+                      >
+                        <Edit className="w-3 h-3" />
+                        <span>Permissions</span>
+                      </button>
+                      <button
+                        onClick={() => handleDeleteUser(u.id, u.username)}
+                        className="p-1.5 bg-rose-50 text-rose-600 rounded-lg"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-left border-collapse min-w-[700px] text-xs">
               <thead>
                 <tr className="bg-slate-50 text-slate-500 uppercase font-semibold text-[11px] tracking-wider border-b border-slate-200">
@@ -1219,7 +1369,57 @@ export function AdminPortalView() {
             <span className="text-xs text-slate-500">Latest 100 entries</span>
           </div>
 
-          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+          {/* Mobile Card View for Staff Directory */}
+          <div className="md:hidden space-y-2.5">
+            {isLoading ? (
+              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">Loading accounts...</div>
+            ) : filteredUsers.length === 0 ? (
+              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">No staff accounts match search.</div>
+            ) : (
+              filteredUsers.map((u) => (
+                <div key={u.id} className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50/60 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="font-bold text-slate-900 text-sm truncate">{u.full_name}</h4>
+                      <p className="text-[11px] text-slate-500 font-mono">@{u.username} • PIN: <strong className="text-slate-800">{u.pin_code}</strong></p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                      {u.role.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                    <button
+                      onClick={() => handleToggleUserActive(u.id, u.is_active)}
+                      className="text-[11px] font-semibold"
+                    >
+                      {u.is_active ? (
+                        <span className="text-emerald-600 flex items-center"><CheckCircle className="w-3.5 h-3.5 mr-1" /> Active</span>
+                      ) : (
+                        <span className="text-red-500 flex items-center"><XCircle className="w-3.5 h-3.5 mr-1" /> Inactive</span>
+                      )}
+                    </button>
+                    <div className="flex items-center space-x-1.5">
+                      <button
+                        onClick={() => handleOpenEditUser(u)}
+                        className="px-2.5 py-1 bg-blue-600 text-white rounded-lg text-[11px] font-bold flex items-center space-x-1"
+                      >
+                        <Edit className="w-3 h-3" />
+                        <span>Permissions</span>
+                      </button>
+                      <button
+                        onClick={() => handleDeleteUser(u.id, u.username)}
+                        className="p-1.5 bg-rose-50 text-rose-600 rounded-lg"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-left border-collapse min-w-[700px] text-xs">
               <thead>
                 <tr className="bg-slate-50 text-slate-500 uppercase font-semibold text-[11px] tracking-wider border-b border-slate-200">
