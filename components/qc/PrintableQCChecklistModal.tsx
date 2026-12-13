@@ -239,6 +239,14 @@ export function PrintableQCChecklistModal({
               </tbody>
             </table>
 
+            {/* Inspector Remarks (if any) */}
+            {checklistData.remarks && (
+              <div className="border-t-2 border-slate-900 p-2 text-[10px] bg-amber-50/40">
+                <span className="font-bold">INSPECTOR REMARKS : </span>
+                <span>{checklistData.remarks}</span>
+              </div>
+            )}
+
             {/* Inspector & Approval Sign-off Footer */}
             <div className="border-t-2 border-slate-900 p-2 grid grid-cols-3 gap-2 text-[10px] font-bold">
               <div>INSPECTOR NAME : {checklistData.inspectorName || '____________________'}</div>

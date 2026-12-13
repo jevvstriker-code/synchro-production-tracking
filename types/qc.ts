@@ -36,6 +36,7 @@ export interface QCChecklistData {
   inspectorName: string;
   inspectorSign: string;
   approvedBy: string;
+  remarks?: string;
   items: QCChecklistItemEntry[];
 }
 

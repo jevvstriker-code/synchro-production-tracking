@@ -276,6 +276,7 @@ export function QCManagementView() {
           panelSrNo: q.checklist_data.panelSrNo || q.serial_no || q.job_card_no || '',
           vendorName: q.checklist_data.vendorName || q.team_vendor || '',
           inspectorName: q.checklist_data.inspectorName || q.employee_name || '',
+          remarks: q.checklist_data.remarks || q.remarks || '',
         }
       : createDefaultChecklistData({
           clientNameCode: q.client || '',
