@@ -288,7 +288,7 @@ export function useAuthController() {
 
       // 2. Guest (unauthenticated) can only see public dashboard
       if (!currentUser) {
-        return moduleId === 'dashboard' || moduleId === 'qc-dashboard';
+        return moduleId === 'dashboard' || moduleId === 'master-dashboard' || moduleId === 'qc-dashboard';
       }
 
       // 3. Enforce role-hardened restrictions first for fitters
@@ -306,6 +306,9 @@ export function useAuthController() {
         }
         if (moduleId === 'rework-register' && perms.view_rework !== undefined) {
           return !!perms.view_rework;
+        }
+        if (moduleId === 'master-dashboard') {
+          return !!(perms.view_dashboard || perms.view_qc_dashboard);
         }
         if (moduleId === 'qc-dashboard') {
           if (perms.view_qc_dashboard !== undefined) return !!perms.view_qc_dashboard;

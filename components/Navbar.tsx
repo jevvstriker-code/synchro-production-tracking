@@ -26,6 +26,7 @@ import {
   Moon,
   LayoutGrid,
   ShieldCheck,
+  Cpu,
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -56,6 +57,7 @@ export function Navbar({
 
   const allNavItems = [
     { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
+    { id: 'master-dashboard', label: 'Master Display', icon: Cpu },
     { id: 'assembly-lines', label: 'Assembly Lines', icon: Layers },
     { id: 'fg-line', label: 'FG Line', icon: PackageCheck, badge: fgCount },
     { id: 'dispatched-panels', label: 'Dispatched', icon: Truck, badge: dispatchedCount },

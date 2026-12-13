@@ -19,6 +19,7 @@ import { ElectricCurrentTracker } from '@/components/ElectricCurrentTracker';
 import { OpeningSplashAnimation } from '@/components/OpeningSplashAnimation';
 import { WelcomeCelebrationModal } from '@/components/WelcomeCelebrationModal';
 import { OperationsPortalGateway } from '@/components/OperationsPortalGateway';
+import { MasterDashboardView } from '@/components/MasterDashboardView';
 import { QCManagementView } from '@/components/qc/QCManagementView';
 
 import { jobCardService } from '@/services/jobCardService';
@@ -74,7 +75,8 @@ import {
   CheckCircle2,
   Send,
   BarChart3,
-  ShieldCheck
+  ShieldCheck,
+  Cpu
 } from 'lucide-react';
 
 export default function HomePage() {
@@ -864,6 +866,7 @@ export default function HomePage() {
 
           const mobileApps = [
             { id: 'dashboard', label: 'Dashboard', icon: BarChart3, color: 'bg-[#0A84FF]', allowed: isAdmin || canView('dashboard') },
+            { id: 'master-dashboard', label: 'Master Bus', icon: Cpu, color: 'bg-gradient-to-br from-amber-500 to-blue-600', allowed: isAdmin || canView('master-dashboard') },
             { id: 'assembly-lines', label: 'Assembly', icon: Layers, color: 'bg-[#30D158]', badge: activeFloorPanels.length, allowed: isAdmin || canView('assembly-lines') },
             { id: 'fg-line', label: 'FG Line', icon: PackageCheck, color: 'bg-teal-500', badge: fgPanels.length, allowed: isAdmin || canView('fg-line') },
             { id: 'dispatched-panels', label: 'Dispatched', icon: Truck, color: 'bg-indigo-500', badge: dispatchedPanels.length, allowed: isAdmin || canView('dispatched-panels') },
@@ -1055,6 +1058,19 @@ export default function HomePage() {
             </section>
           );
         })()}
+
+        {/* ================= TAB 0.5: MASTER BUSBAR COMMAND DISPLAY ================= */}
+        {activeTab === 'master-dashboard' && (
+          <MasterDashboardView
+            jobCards={jobCards}
+            assemblyLines={assemblyLines}
+            activeQCAlerts={activeQCAlerts}
+            acceptedFinalSet={acceptedFinalSet}
+            onNavigateTab={setActiveTab}
+            onOpenPanelWizard={handleOpenWizard}
+            onRefreshAll={() => loadAllData(false)}
+          />
+        )}
 
         {/* ================= TAB 1: DASHBOARD ================= */}
         {activeTab === 'dashboard' && (
