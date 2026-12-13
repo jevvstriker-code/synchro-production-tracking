@@ -1,33 +1,8 @@
 'use client';
 
 import React from 'react';
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  BarElement,
-  PointElement,
-  LineElement,
-  Title,
-  Tooltip,
-  Legend,
-  Filler,
-} from 'chart.js';
-import { Bar, Line } from 'react-chartjs-2';
 import { AlertTriangle, TrendingUp, Layers } from 'lucide-react';
-import { useTheme } from '@/components/ThemeContext';
-
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  BarElement,
-  PointElement,
-  LineElement,
-  Title,
-  Tooltip,
-  Legend,
-  Filler
-);
+import { FlexibleChartCard } from '@/components/FlexibleChartCard';
 
 interface DashboardChartsProps {
   delayCauses: { [reason: string]: number };
@@ -49,108 +24,11 @@ export function DashboardCharts({
   lineBreakdown,
   onSelectLine,
 }: DashboardChartsProps) {
-  const { isDark } = useTheme();
-  // 1. Delay Reasons Chart Data
   const delayLabels = Object.keys(delayCauses);
   const delayValues = Object.values(delayCauses);
 
-  const delayChartData = {
-    labels: delayLabels.length > 0 ? delayLabels : ['No Delays Logged'],
-    datasets: [
-      {
-        label: 'Delay Occurrences',
-        data: delayValues.length > 0 ? delayValues : [0],
-        backgroundColor: '#2563eb',
-        borderRadius: 8,
-        hoverBackgroundColor: '#1d4ed8',
-      },
-    ],
-  };
-
-  const delayChartOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    animation: false as const,
-    plugins: {
-      legend: { display: false },
-      tooltip: {
-        backgroundColor: 'rgba(15, 23, 42, 0.9)',
-        titleFont: { size: 12 },
-        bodyFont: { size: 11 },
-        padding: 10,
-        cornerRadius: 8,
-      },
-    },
-    scales: {
-      y: {
-        beginAtZero: true,
-        ticks: { color: isDark ? '#cbd5e1' : '#64748b', font: { size: 10 }, stepSize: 1 },
-        grid: { color: isDark ? 'rgba(255,255,255,0.08)' : '#f1f5f9' },
-      },
-      x: {
-        ticks: {
-          color: isDark ? '#cbd5e1' : '#64748b',
-          font: { size: 10 },
-          maxRotation: 25,
-          minRotation: 25,
-        },
-        grid: { display: false },
-      },
-    },
-  };
-
-  // 2. Stage Velocity Line Chart Data
   const velocityLabels = stageVelocity.map((s) => s.stageName.split(' ')[0] + ' ' + (s.stageName.split(' ')[1] || ''));
   const velocityValues = stageVelocity.map((s) => s.completedCount);
-
-  const velocityChartData = {
-    labels: velocityLabels,
-    datasets: [
-      {
-        label: 'Completed Panels',
-        data: velocityValues,
-        borderColor: '#3b82f6',
-        backgroundColor: isDark ? 'rgba(59, 130, 246, 0.16)' : 'rgba(37, 99, 235, 0.08)',
-        fill: true,
-        tension: 0.38,
-        pointBackgroundColor: '#3b82f6',
-        pointBorderColor: isDark ? '#0f172a' : '#ffffff',
-        pointBorderWidth: 2,
-        pointRadius: 4.5,
-        pointHoverRadius: 6,
-      },
-    ],
-  };
-
-  const velocityChartOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    animation: false as const,
-    plugins: {
-      legend: { display: false },
-      tooltip: {
-        backgroundColor: 'rgba(15, 23, 42, 0.9)',
-        padding: 10,
-        cornerRadius: 8,
-      },
-    },
-    scales: {
-      y: {
-        beginAtZero: true,
-        ticks: { color: isDark ? '#cbd5e1' : '#64748b', font: { size: 10 }, stepSize: 1 },
-        grid: { color: isDark ? 'rgba(255,255,255,0.08)' : '#f1f5f9' },
-      },
-      x: {
-        ticks: {
-          color: isDark ? '#cbd5e1' : '#64748b',
-          font: { size: 10 },
-          maxRotation: 25,
-          minRotation: 25,
-        },
-        grid: { display: false },
-      },
-    },
-  };
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -207,47 +85,37 @@ export function DashboardCharts({
         </div>
       </div>
 
-      {/* Two Analytics Charts: Bottlenecks & Velocity */}
+      {/* Two Analytics Charts: Bottlenecks & Velocity (Each supports Bar, Line, Pie, Pareto, Histogram, Scatter, Table) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-        {/* Production Bottlenecks Chart */}
-        <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200/90 flex flex-col">
-          <div className="flex items-center space-x-2.5 mb-1">
-            <div className="p-2 bg-amber-50 text-amber-600 rounded-xl">
+        <FlexibleChartCard
+          title="Delay & Bottleneck Analytics"
+          subtitle="Cumulative root causes triggering workstation wait times."
+          icon={
+            <div className="p-2 bg-amber-50 text-amber-600 rounded-xl shrink-0">
               <AlertTriangle className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="text-sm sm:text-base font-bold text-slate-900">
-                Delay &amp; Bottleneck Analytics
-              </h2>
-            </div>
-          </div>
-          <p className="text-xs text-slate-500 mb-3">
-            Cumulative root causes triggering workstation wait times.
-          </p>
-          <div className="relative w-full h-64 sm:h-72">
-            <Bar data={delayChartData} options={delayChartOptions} />
-          </div>
-        </div>
+          }
+          labels={delayLabels}
+          values={delayValues}
+          valueLabel="Delays"
+          defaultType="bar"
+          emptyLabel="No Delays Logged"
+        />
 
-        {/* Stage Progress Velocity Chart */}
-        <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200/90 flex flex-col">
-          <div className="flex items-center space-x-2.5 mb-1">
-            <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
+        <FlexibleChartCard
+          title="11 Manufacturing Stages Velocity"
+          subtitle="Panel throughput clearing each sequential manufacturing stage."
+          icon={
+            <div className="p-2 bg-blue-50 text-blue-600 rounded-xl shrink-0">
               <TrendingUp className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="text-sm sm:text-base font-bold text-slate-900">
-                11 Manufacturing Stages Velocity
-              </h2>
-            </div>
-          </div>
-          <p className="text-xs text-slate-500 mb-3">
-            Panel throughput clearing each sequential manufacturing stage.
-          </p>
-          <div className="relative w-full h-64 sm:h-72">
-            <Line data={velocityChartData} options={velocityChartOptions} />
-          </div>
-        </div>
+          }
+          labels={velocityLabels}
+          values={velocityValues}
+          valueLabel="Completed"
+          defaultType="line"
+          emptyLabel="No Stage Data"
+        />
       </div>
     </div>
   );
