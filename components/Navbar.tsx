@@ -74,6 +74,7 @@ export function Navbar({
   });
 
   return (
+    <>
     <header
       className={`sticky top-0 z-40 select-none print:hidden transition-colors border-b ${
         isDark
@@ -326,9 +327,11 @@ export function Navbar({
         </div>
       )}
 
-      {/* Native Apple iOS Glassmorphic Bottom Dock (Phone Screens < md) */}
+      </header>
+
+      {/* Native Apple iOS Glassmorphic Bottom Dock (Phone Screens < md) — outside <header> so backdrop-blur-xl never traps position:fixed */}
       {portalMode === 'production' && (
-        <nav className="md:hidden fixed bottom-2 left-2 right-2 z-40 rounded-3xl ios-glass-card px-2 py-1.5 flex items-center justify-around">
+        <nav className="md:hidden fixed bottom-2 left-2 right-2 z-40 rounded-3xl ios-glass-card px-2 py-1.5 flex items-center justify-around print:hidden">
           <button
             onClick={() => setActiveTab('mobile-home')}
             className={`flex flex-col items-center justify-center py-1 px-2 rounded-2xl text-[10px] font-bold transition ${
@@ -390,6 +393,6 @@ export function Navbar({
           </button>
         </nav>
       )}
-    </header>
+    </>
   );
 }
