@@ -12,6 +12,7 @@ export interface UserPermissions {
   view_team_performance: boolean;
   view_backup_restore?: boolean;
   view_admin_portal?: boolean;
+  view_qc_dashboard?: boolean;
   view_qc_shop_floor?: boolean;
   view_qc_registers?: boolean;
   view_qc_reports?: boolean;

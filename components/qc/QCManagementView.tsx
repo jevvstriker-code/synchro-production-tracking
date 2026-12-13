@@ -83,6 +83,7 @@ export function QCManagementView() {
   const [directSaveFromQCReady, setDirectSaveFromQCReady] = useState<boolean>(false);
   const [qcReadySearch, setQcReadySearch] = useState<string>('');
   const [allTimeQCRecords, setAllTimeQCRecords] = useState<any[]>([]);
+  const [allTimeReworks, setAllTimeReworks] = useState<any[]>([]);
   const [printChecklistData, setPrintChecklistData] = useState<QCChecklistData | null>(null);
   const [isPrintChecklistOpen, setIsPrintChecklistOpen] = useState<boolean>(false);
   const [isPrintingDossier, setIsPrintingDossier] = useState<boolean>(false);
@@ -110,6 +111,7 @@ export function QCManagementView() {
 
       const allReg = await qcService.getAllRegisters('all');
       setAllTimeQCRecords(allReg.qcRecords);
+      setAllTimeReworks(allReg.reworks);
 
       const jcs = await jobCardService.getAllJobCards();
       setProductionJobCards(jcs);
@@ -274,10 +276,17 @@ export function QCManagementView() {
           reworks: reworksPayload,
         });
 
+        if (item.status === 'Accepted' && (item.job_card_no || item.serial_no)) {
+          await qcService.resolvePanelQCAlertsAfterAcceptance(
+            item.job_card_no || item.serial_no,
+            inspector
+          );
+        }
+
         setDirectSaveFromQCReady(false);
         setPreselectedJobCard(null);
         setSaveStatusMsg({
-          text: `✓ Final QC saved for ${item.serial_no} (${item.status})!`,
+          text: `✓ ${item.stage} saved for ${item.serial_no || item.item_name} (${item.status})!`,
           type: 'success',
         });
         await loadData();
@@ -442,10 +451,18 @@ export function QCManagementView() {
     return matchSearch && matchStage && matchStatus;
   });
 
-  const filteredReworks = allRegisters.reworks.filter((r) => {
+  const sentToQCAlerts = allTimeReworks.filter((r) => r.floor_status === 'sent_to_qc');
+  const sentToQCIds = new Set(sentToQCAlerts.map((r) => r.id));
+  const mergedReworks = [
+    ...sentToQCAlerts,
+    ...allRegisters.reworks.filter((r) => !sentToQCIds.has(r.id)),
+  ];
+
+  const filteredReworks = mergedReworks.filter((r) => {
     const matchSearch =
       registerSearch === '' ||
       r.item_name?.toLowerCase().includes(registerSearch.toLowerCase()) ||
+      r.job_card_no?.toLowerCase().includes(registerSearch.toLowerCase()) ||
       r.reason?.toLowerCase().includes(registerSearch.toLowerCase()) ||
       r.team_vendor?.toLowerCase().includes(registerSearch.toLowerCase());
     const matchStatus =
@@ -626,9 +643,9 @@ export function QCManagementView() {
             >
               <Layers className="w-4 h-4" />
               <span>QC &amp; Defect Registers</span>
-              {allRegisters.reworks.some((r) => r.floor_status === 'sent_to_qc') && (
+              {sentToQCAlerts.length > 0 && (
                 <span className="bg-indigo-600 text-white text-[10px] px-1.5 py-0.5 rounded-full font-extrabold animate-pulse">
-                  {allRegisters.reworks.filter((r) => r.floor_status === 'sent_to_qc').length} Fixed
+                  {sentToQCAlerts.length} Fixed
                 </span>
               )}
             </button>
@@ -651,7 +668,18 @@ export function QCManagementView() {
 
         {/* Global Date Filter Controls */}
         {activeTab === 'dashboard' && (
-          <div className="flex items-center space-x-1.5 bg-white p-1 rounded-2xl border border-slate-200 text-xs shadow-2xs">
+          <div className="flex flex-wrap items-center gap-1 bg-white p-1 rounded-2xl border border-slate-200 text-xs shadow-2xs">
+            <button
+              onClick={() => {
+                setIsCustomDate(false);
+                setPeriod('all');
+              }}
+              className={`px-2.5 py-1 rounded-xl font-semibold transition ${
+                !isCustomDate && period === 'all' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              All Time
+            </button>
             <button
               onClick={() => {
                 setIsCustomDate(false);
@@ -1174,8 +1202,20 @@ export function QCManagementView() {
       {/* ================= VIEW 3: REGISTERS ================= */}
       {activeTab === 'registers' && (
         <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/90 shadow-sm space-y-4">
+          {saveStatusMsg && (
+            <div
+              className={`p-3 rounded-2xl text-xs font-semibold flex items-center space-x-2 ${
+                saveStatusMsg.type === 'success'
+                  ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                  : 'bg-rose-50 border border-rose-200 text-rose-800'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{saveStatusMsg.text}</span>
+            </div>
+          )}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
-            <div className="flex space-x-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 onClick={() => setRegisterSubTab('qc')}
                 className={`px-4 py-2 rounded-xl text-xs font-semibold transition border ${
@@ -1361,12 +1401,12 @@ export function QCManagementView() {
           {/* Sub-Tab B: Defect Monitoring Register */}
           {registerSubTab === 'defects' && (
             <>
-              {allRegisters.reworks.some((r) => r.floor_status === 'sent_to_qc') && (
+              {sentToQCAlerts.length > 0 && (
                 <div className="mb-3 bg-indigo-50 border border-indigo-200 rounded-2xl p-3.5 flex items-center justify-between gap-3">
                   <div className="flex items-center space-x-2.5">
                     <Bell className="w-4 h-4 text-indigo-600 animate-pulse shrink-0" />
                     <span className="text-xs font-bold text-indigo-950">
-                      {allRegisters.reworks.filter((r) => r.floor_status === 'sent_to_qc').length} panel(s) corrected by Production and sent back for QC Verification &amp; Approval.
+                      {sentToQCAlerts.length} panel(s) corrected by Production and sent back for QC Verification &amp; Approval.
                     </span>
                   </div>
                 </div>
@@ -1580,14 +1620,19 @@ export function QCManagementView() {
           document.title = `SEPL_QC_Dossier_${dossierPeriodLabel.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
           setIsPrintingDossier(true);
           document.body.classList.add('printing-qc-dossier');
+          let cleaned = false;
+          const cleanup = () => {
+            if (cleaned) return;
+            cleaned = true;
+            document.body.classList.remove('printing-qc-dossier');
+            setIsPrintingDossier(false);
+            document.title = originalTitle;
+          };
+          window.addEventListener('afterprint', cleanup, { once: true });
+          setTimeout(cleanup, 60000);
           setTimeout(() => {
             window.print();
-            setTimeout(() => {
-              document.body.classList.remove('printing-qc-dossier');
-              setIsPrintingDossier(false);
-              document.title = originalTitle;
-            }, 1000);
-          }, 80);
+          }, 100);
         };
 
         const dossierBody = (
@@ -1871,10 +1916,12 @@ export function QCManagementView() {
             onClick={() => {
               setEditingSavedRecord(false);
               setEditingItem(null);
+              setPreselectedJobCard(null);
+              setDirectSaveFromQCReady(true);
               setIsWizardOpen(true);
             }}
             className="flex flex-col items-center justify-center -mt-4 bg-blue-600 hover:bg-blue-700 text-white w-14 h-14 rounded-2xl shadow-lg border-4 border-white active:scale-95 transition"
-            title="New QC Inspection"
+            title="New QC Inspection (Instant Save)"
           >
             <Plus className="w-5 h-5" />
             <span className="text-[9px] font-extrabold">QC</span>
@@ -1890,7 +1937,7 @@ export function QCManagementView() {
           >
             <Layers className="w-4 h-4 mb-0.5" />
             <span>Registers</span>
-            {allRegisters.reworks.some((r) => r.floor_status === 'sent_to_qc') && (
+            {sentToQCAlerts.length > 0 && (
               <span className="absolute -top-0.5 right-0.5 w-2 h-2 rounded-full bg-indigo-600 animate-ping" />
             )}
           </button>

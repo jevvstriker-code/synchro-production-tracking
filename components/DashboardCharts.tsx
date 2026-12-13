@@ -15,6 +15,7 @@ import {
 } from 'chart.js';
 import { Bar, Line } from 'react-chartjs-2';
 import { AlertTriangle, TrendingUp, Layers } from 'lucide-react';
+import { useTheme } from '@/components/ThemeContext';
 
 ChartJS.register(
   CategoryScale,
@@ -48,6 +49,7 @@ export function DashboardCharts({
   lineBreakdown,
   onSelectLine,
 }: DashboardChartsProps) {
+  const { isDark } = useTheme();
   // 1. Delay Reasons Chart Data
   const delayLabels = Object.keys(delayCauses);
   const delayValues = Object.values(delayCauses);
@@ -82,12 +84,12 @@ export function DashboardCharts({
     scales: {
       y: {
         beginAtZero: true,
-        ticks: { color: '#64748b', font: { size: 10 }, stepSize: 1 },
-        grid: { color: '#f1f5f9' },
+        ticks: { color: isDark ? '#cbd5e1' : '#64748b', font: { size: 10 }, stepSize: 1 },
+        grid: { color: isDark ? 'rgba(255,255,255,0.08)' : '#f1f5f9' },
       },
       x: {
         ticks: {
-          color: '#64748b',
+          color: isDark ? '#cbd5e1' : '#64748b',
           font: { size: 10 },
           maxRotation: 25,
           minRotation: 25,
@@ -107,12 +109,12 @@ export function DashboardCharts({
       {
         label: 'Completed Panels',
         data: velocityValues,
-        borderColor: '#2563eb',
-        backgroundColor: 'rgba(37, 99, 235, 0.08)',
+        borderColor: '#3b82f6',
+        backgroundColor: isDark ? 'rgba(59, 130, 246, 0.16)' : 'rgba(37, 99, 235, 0.08)',
         fill: true,
         tension: 0.38,
-        pointBackgroundColor: '#2563eb',
-        pointBorderColor: '#ffffff',
+        pointBackgroundColor: '#3b82f6',
+        pointBorderColor: isDark ? '#0f172a' : '#ffffff',
         pointBorderWidth: 2,
         pointRadius: 4.5,
         pointHoverRadius: 6,
@@ -135,12 +137,12 @@ export function DashboardCharts({
     scales: {
       y: {
         beginAtZero: true,
-        ticks: { color: '#64748b', font: { size: 10 }, stepSize: 1 },
-        grid: { color: '#f1f5f9' },
+        ticks: { color: isDark ? '#cbd5e1' : '#64748b', font: { size: 10 }, stepSize: 1 },
+        grid: { color: isDark ? 'rgba(255,255,255,0.08)' : '#f1f5f9' },
       },
       x: {
         ticks: {
-          color: '#64748b',
+          color: isDark ? '#cbd5e1' : '#64748b',
           font: { size: 10 },
           maxRotation: 25,
           minRotation: 25,

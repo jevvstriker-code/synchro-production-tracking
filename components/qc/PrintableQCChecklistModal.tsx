@@ -32,13 +32,18 @@ export function PrintableQCChecklistModal({
     const originalTitle = document.title;
     document.title = `F-QC-04_${cleanSerial}_${cleanName}`;
     document.body.classList.add('printing-qc-checklist');
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      document.body.classList.remove('printing-qc-checklist');
+      document.title = originalTitle;
+    };
+    window.addEventListener('afterprint', cleanup, { once: true });
+    setTimeout(cleanup, 60000);
     setTimeout(() => {
       window.print();
-      setTimeout(() => {
-        document.body.classList.remove('printing-qc-checklist');
-        document.title = originalTitle;
-      }, 1000);
-    }, 50);
+    }, 80);
   };
 
   const getItem = (secCode: string, srNo: string) =>

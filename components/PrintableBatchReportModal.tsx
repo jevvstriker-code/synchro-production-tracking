@@ -26,7 +26,7 @@ export function PrintableBatchReportModal({
 
       const promises = jobCards.map(async (jc) => {
         try {
-          const url = `${origin}/track/${jc.job_card_no}`;
+          const url = `${origin}/track/${encodeURIComponent(jc.job_card_no)}`;
           const qr = await QRCode.toDataURL(url, {
             width: 140,
             margin: 1,
@@ -50,6 +50,18 @@ export function PrintableBatchReportModal({
   const delayedCount = jobCards.filter((j) => j.status === 'delayed').length;
 
   const handlePrint = () => {
+    const originalTitle = document.title;
+    const d = new Date();
+    const dateStamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    document.title = `SEPL_Batch_${printMode}_${totalSelected}Panels_${dateStamp}`;
+    let restored = false;
+    const restoreTitle = () => {
+      if (restored) return;
+      restored = true;
+      document.title = originalTitle;
+    };
+    window.addEventListener('afterprint', restoreTitle, { once: true });
+    setTimeout(restoreTitle, 60000);
     window.print();
   };
 
@@ -124,7 +136,7 @@ export function PrintableBatchReportModal({
         </div>
 
         {/* Printable Content Container */}
-        <div className="p-6 sm:p-8 overflow-y-auto flex-1 font-sans text-slate-800 text-xs printable-document">
+        <div className="p-6 sm:p-8 overflow-y-auto print:overflow-visible bg-white text-slate-800 flex-1 font-sans text-xs printable-document">
           {/* ================= MODE 1: SUMMARY DOCKET ================= */}
           {printMode === 'summary' && (
             <div className="space-y-6">
@@ -180,8 +192,8 @@ export function PrintableBatchReportModal({
               </div>
 
               {/* Records Table */}
-              <div className="border border-slate-300 rounded-xl overflow-hidden avoid-break">
-                <table className="w-full text-left border-collapse text-[11px]">
+              <div className="border border-slate-300 rounded-xl overflow-x-auto print:overflow-visible">
+                <table className="w-full text-left border-collapse text-[10px] sm:text-[11px]">
                   <thead>
                     <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-300">
                       <th className="py-2.5 px-3 w-8">#</th>
@@ -360,7 +372,7 @@ export function PrintableBatchReportModal({
                               <td className="py-1 px-2 font-medium">{s.name}</td>
                               <td className="py-1 px-2 text-center font-mono">{s.standardDurationHrs}h</td>
                               <td className="py-1 px-2">
-                                {sIdx < jc.current_stage_idx || jc.status === 'completed' ? (
+                                {sIdx < jc.current_stage_idx || jc.status === 'completed' || jc.status === 'dispatched' ? (
                                   <span className="text-emerald-700 font-bold">Completed</span>
                                 ) : isCurrent ? (
                                   <span className="text-blue-700 font-bold">In Progress</span>

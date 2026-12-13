@@ -4,7 +4,13 @@ export type DatabaseTableName =
   | 'job_cards'
   | 'stage_logs'
   | 'rework_logs'
-  | 'audit_trail';
+  | 'approval_requests'
+  | 'audit_trail'
+  | 'qc_users'
+  | 'qc_logs'
+  | 'qc_records'
+  | 'qc_reworks'
+  | 'qc_weekly_objectives';
 
 export interface DataExportPackage {
   appName: string;
@@ -22,7 +28,13 @@ export interface DataExportPackage {
     job_cards?: any[];
     stage_logs?: any[];
     rework_logs?: any[];
+    approval_requests?: any[];
     audit_trail?: any[];
+    qc_users?: any[];
+    qc_logs?: any[];
+    qc_records?: any[];
+    qc_reworks?: any[];
+    qc_weekly_objectives?: any[];
     [key: string]: any[] | undefined;
   };
 }

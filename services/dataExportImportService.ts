@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase/client';
+import { supabase, supabaseQC } from '@/lib/supabase/client';
 import {
   DatabaseTableName,
   DataExportPackage,
@@ -16,8 +16,28 @@ export const ALL_TABLES: DatabaseTableName[] = [
   'job_cards',
   'stage_logs',
   'rework_logs',
+  'approval_requests',
   'audit_trail',
+  'qc_users',
+  'qc_logs',
+  'qc_records',
+  'qc_reworks',
+  'qc_weekly_objectives',
 ];
+
+function getClientAndTable(table: DatabaseTableName) {
+  if (table.startsWith('qc_')) {
+    const map: Record<string, string> = {
+      qc_users: 'users',
+      qc_logs: 'qc_logs',
+      qc_records: 'qc_records',
+      qc_reworks: 'reworks',
+      qc_weekly_objectives: 'weekly_objectives',
+    };
+    return { client: supabaseQC, dbTable: map[table] || table };
+  }
+  return { client: supabase, dbTable: table as string };
+}
 
 export const TABLE_METADATA: Record<
   DatabaseTableName,
@@ -152,22 +172,86 @@ export const TABLE_METADATA: Record<
       'ip_address',
     ],
   },
+  approval_requests: {
+    displayName: 'Manager Approval Requests',
+    description: 'Pending & historical approval requests submitted from the floor',
+    conflictKey: 'id',
+    validColumns: [
+      'id',
+      'request_type',
+      'job_card_no',
+      'panel_name',
+      'stage_name',
+      'requester_name',
+      'requester_role',
+      'requester_id',
+      'action_payload',
+      'status',
+      'admin_notes',
+      'reviewed_by',
+      'reviewed_at',
+      'created_at',
+      'updated_at',
+    ],
+  },
+  qc_users: {
+    displayName: 'QC Inspector Accounts',
+    description: 'QC schema users and inspector directory',
+    conflictKey: 'id',
+    validColumns: ['id', 'username', 'password_hash', 'salt', 'role', 'full_name', 'department', 'created_at', 'updated_at'],
+  },
+  qc_logs: {
+    displayName: 'QC Inspection Daily/Weekly Logs',
+    description: 'Header logs for QC shift/date entries & highlights',
+    conflictKey: 'id',
+    validColumns: ['id', 'entry_date', 'employee_name', 'department', 'is_weekly', 'week_ending', 'highlights', 'challenges', 'next_plan', 'support', 'created_by', 'created_at', 'updated_at'],
+  },
+  qc_records: {
+    displayName: 'QC Inspection Records & F-QC-04 Checksheets',
+    description: 'Incoming, In-Process & Final QC inspection verdicts + F-QC-04 JSON checksheets',
+    conflictKey: 'id',
+    validColumns: ['id', 'log_id', 'stage', 'item_name', 'category', 'in_out', 'serial_no', 'job_card_no', 'team_vendor', 'client', 'qty', 'docs', 'inspection_time', 'status', 'remarks', 'checklist_data', 'created_at'],
+  },
+  qc_reworks: {
+    displayName: 'QC Defect & Bidirectional Alert Register',
+    description: 'QC Rework/Rejected records, root causes, and floor correction loop state',
+    conflictKey: 'id',
+    validColumns: ['id', 'log_id', 'qc_record_id', 'job_card_no', 'issue_date', 'item_name', 'team_vendor', 'stage', 'defect_type', 'qty', 'reason', 'root_cause', 'action_taken', 'corrective_action', 'verification_status', 'floor_status', 'floor_fixed_by', 'floor_fixed_at', 'floor_notes', 'created_at', 'updated_at'],
+  },
+  qc_weekly_objectives: {
+    displayName: 'QC Weekly Objectives',
+    description: 'Weekly QC targets and achievement tracking',
+    conflictKey: 'id',
+    validColumns: ['id', 'log_id', 'objective_no', 'objective_text', 'completed_status', 'remarks', 'created_at'],
+  },
 };
 
-// Dependency order for importing (foreign keys require job_cards before stage_logs)
+// Dependency order for importing
 export const IMPORT_ORDER: DatabaseTableName[] = [
   'app_users',
   'assembly_lines',
   'job_cards',
   'stage_logs',
   'rework_logs',
+  'approval_requests',
   'audit_trail',
+  'qc_users',
+  'qc_logs',
+  'qc_records',
+  'qc_reworks',
+  'qc_weekly_objectives',
 ];
 
 // Reverse order for cleaning tables when in replace mode
 export const DELETE_ORDER: DatabaseTableName[] = [
+  'qc_weekly_objectives',
+  'qc_reworks',
+  'qc_records',
+  'qc_logs',
+  'qc_users',
   'stage_logs',
   'rework_logs',
+  'approval_requests',
   'audit_trail',
   'job_cards',
   'assembly_lines',
@@ -176,14 +260,15 @@ export const DELETE_ORDER: DatabaseTableName[] = [
 
 export const dataExportImportService = {
   /**
-   * Get row counts for all database tables
+   * Get row counts for all database tables (Production + QC schemas)
    */
   async getTableCounts(): Promise<Record<DatabaseTableName, number>> {
     const counts: Partial<Record<DatabaseTableName, number>> = {};
     for (const table of ALL_TABLES) {
       try {
-        const { count, error } = await supabase
-          .from(table)
+        const { client, dbTable } = getClientAndTable(table);
+        const { count, error } = await client
+          .from(dbTable)
           .select('*', { count: 'exact', head: true });
         counts[table] = error ? 0 : count || 0;
       } catch {
@@ -194,7 +279,7 @@ export const dataExportImportService = {
   },
 
   /**
-   * Export database tables as a structured JSON package
+   * Export database tables with full pagination (>1000 rows safe)
    */
   async exportTables(
     tablesToExport: DatabaseTableName[] = ALL_TABLES,
@@ -205,25 +290,37 @@ export const dataExportImportService = {
     let totalRecords = 0;
 
     for (const table of tablesToExport) {
-      const { data, error } = await supabase
-        .from(table)
-        .select('*');
+      const { client, dbTable } = getClientAndTable(table);
+      const allRows: any[] = [];
+      let from = 0;
+      const PAGE_SIZE = 1000;
 
-      if (error) {
-        console.error(`Error querying table ${table} for export:`, error);
-        throw new Error(`Failed to export table ${table}: ${error.message}`);
+      while (true) {
+        const { data, error } = await client
+          .from(dbTable)
+          .select('*')
+          .range(from, from + PAGE_SIZE - 1);
+
+        if (error) {
+          console.error(`Error querying table ${table} for export:`, error);
+          throw new Error(`Failed to export table ${table}: ${error.message}`);
+        }
+
+        const chunk = data || [];
+        allRows.push(...chunk);
+        if (chunk.length < PAGE_SIZE) break;
+        from += PAGE_SIZE;
       }
 
-      const rows = data || [];
-      tablesData[table] = rows;
-      tableCounts[table] = rows.length;
-      totalRecords += rows.length;
+      tablesData[table] = allRows;
+      tableCounts[table] = allRows.length;
+      totalRecords += allRows.length;
     }
 
     const exportPackage: DataExportPackage = {
-      appName: 'Synchro Production Tracking',
-      version: '1.0',
-      schema: 'synchro_production_tracking',
+      appName: 'Synchro Production Tracking & QC',
+      version: '2.0',
+      schema: 'synchro_production_tracking+synchro_qc_app',
       exportedAt: new Date().toISOString(),
       exportedBy: actorName || 'System User',
       summary: {
@@ -317,10 +414,22 @@ export const dataExportImportService = {
       };
       totalRecords = parsed.length;
     } else if (typeof parsed === 'object' && parsed !== null) {
-      // Format: Full export package or map of tables
-      const candidateTables = parsed.tables && typeof parsed.tables === 'object'
-        ? parsed.tables
-        : parsed;
+      // Support UI export (.tables), script export (.production_tracking / .qc_management), or flat object
+      const candidateTables: Record<string, any> =
+        parsed.tables && typeof parsed.tables === 'object'
+          ? { ...parsed.tables }
+          : { ...parsed };
+
+      if (parsed.production_tracking && typeof parsed.production_tracking === 'object') {
+        Object.assign(candidateTables, parsed.production_tracking);
+      }
+      if (parsed.qc_management && typeof parsed.qc_management === 'object') {
+        if (parsed.qc_management.users) candidateTables.qc_users = parsed.qc_management.users;
+        if (parsed.qc_management.qc_logs) candidateTables.qc_logs = parsed.qc_management.qc_logs;
+        if (parsed.qc_management.qc_records) candidateTables.qc_records = parsed.qc_management.qc_records;
+        if (parsed.qc_management.reworks) candidateTables.qc_reworks = parsed.qc_management.reworks;
+        if (parsed.qc_management.weekly_objectives) candidateTables.qc_weekly_objectives = parsed.qc_management.weekly_objectives;
+      }
 
       for (const table of ALL_TABLES) {
         if (candidateTables[table] && Array.isArray(candidateTables[table])) {
@@ -412,11 +521,11 @@ export const dataExportImportService = {
       for (const table of DELETE_ORDER) {
         if (selectedTables.includes(table) && parsedTables[table]) {
           try {
-            // Delete all records in table
-            const { error: delErr } = await supabase
-              .from(table)
+            const { client, dbTable } = getClientAndTable(table);
+            const { error: delErr } = await client
+              .from(dbTable)
               .delete()
-              .neq('id', '00000000-0000-0000-0000-000000000000'); // match all rows
+              .neq('id', '00000000-0000-0000-0000-000000000000');
 
             if (delErr) {
               console.warn(`Warning while clearing table ${table}:`, delErr);
@@ -437,6 +546,7 @@ export const dataExportImportService = {
     let completedSteps = 0;
 
     for (const table of tablesToProcess) {
+      const { client, dbTable } = getClientAndTable(table);
       const rows = parsedTables[table];
       const meta = TABLE_METADATA[table];
       let importedCount = 0;
@@ -450,46 +560,42 @@ export const dataExportImportService = {
         message: `Importing ${rows.length} records into ${meta.displayName}...`,
       });
 
-      // Sanitize rows
       const sanitizedRows = rows.map((r) => this.sanitizeRow(table, r));
 
-      // Batch in chunks of 50
       const BATCH_SIZE = 50;
       for (let i = 0; i < sanitizedRows.length; i += BATCH_SIZE) {
         const batch = sanitizedRows.slice(i, i + BATCH_SIZE);
 
         try {
           if (mode === 'append') {
-            // Insert, ignore duplicates
-            const { error } = await supabase
-              .from(table)
+            const { error } = await client
+              .from(dbTable)
               .upsert(batch, { onConflict: meta.conflictKey, ignoreDuplicates: true });
 
             if (error) {
-              // Try standard insert if onConflict fails
-              const { error: insErr } = await supabase.from(table).insert(batch);
-              if (insErr) {
-                console.error(`Batch insert error in ${table}:`, insErr);
-                failedCount += batch.length;
-                lastError = insErr.message;
-              } else {
-                importedCount += batch.length;
+              // Salvage item-by-item rather than failing all 50 rows
+              for (const item of batch) {
+                const { error: singleInsErr } = await client.from(dbTable).insert([item]);
+                if (singleInsErr) {
+                  failedCount++;
+                  lastError = singleInsErr.message;
+                } else {
+                  importedCount++;
+                }
               }
             } else {
               importedCount += batch.length;
             }
           } else {
-            // 'upsert' or 'replace' -> upsert merge
-            const { error } = await supabase
-              .from(table)
+            const { error } = await client
+              .from(dbTable)
               .upsert(batch, { onConflict: meta.conflictKey, ignoreDuplicates: false });
 
             if (error) {
               console.error(`Batch upsert error in ${table}:`, error);
-              // Fallback to item-by-item to salvage partial batch
               for (const item of batch) {
-                const { error: singleErr } = await supabase
-                  .from(table)
+                const { error: singleErr } = await client
+                  .from(dbTable)
                   .upsert([item], { onConflict: meta.conflictKey, ignoreDuplicates: false });
                 if (singleErr) {
                   failedCount++;

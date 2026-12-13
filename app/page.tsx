@@ -29,6 +29,7 @@ import { analyticsService } from '@/services/analyticsService';
 import { assemblyLineService } from '@/services/assemblyLineService';
 import { approvalService } from '@/services/approvalService';
 import { qcService } from '@/services/qcService';
+import { formatLocalDate, formatLocalDateDaysAgo } from '@/lib/timeUtils';
 import { supabase, supabaseQC } from '@/lib/supabase/client';
 import { JobCard, StageLog, ReworkLog, AuditTrail, AssemblyLine, PRODUCTION_STAGES, ASSEMBLY_LINES } from '@/types';
 import { ReworkRecord } from '@/types/qc';
@@ -72,7 +73,8 @@ import {
   Settings,
   CheckCircle2,
   Send,
-  BarChart3
+  BarChart3,
+  ShieldCheck
 } from 'lucide-react';
 
 export default function HomePage() {
@@ -88,6 +90,7 @@ export default function HomePage() {
     canViewQC,
     requiresApproval,
     canCreateJobCard,
+    canLogRework,
     welcomeBanner,
     dismissWelcomeBanner,
     welcomeModalData,
@@ -152,6 +155,7 @@ export default function HomePage() {
 
   // Selection state for multiple records print
   const [selectedPanelIds, setSelectedPanelIds] = useState<Set<string>>(new Set());
+  const [reportsSelectedIds, setReportsSelectedIds] = useState<Set<string>>(new Set());
 
   // Modals
   const [isScannerOpen, setIsScannerOpen] = useState<boolean>(false);
@@ -191,14 +195,19 @@ export default function HomePage() {
   const [reworkFormSupervisor, setReworkFormSupervisor] = useState<string>('Amit Verma');
 
   // Job Card Creation Form State
-  const [formJcNo, setFormJcNo] = useState<string>(`SE26090${Math.floor(400 + Math.random() * 100)}`);
+  const [formJcNo, setFormJcNo] = useState<string>(() => {
+    const now = new Date();
+    const yy = String(now.getFullYear()).slice(-2);
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    return `SE${yy}${mm}${String(Date.now()).slice(-4)}`;
+  });
   const [formCustCode, setFormCustCode] = useState<string>('CUST-050');
-  const [formDate, setFormDate] = useState<string>(new Date().toISOString().substring(0, 10));
+  const [formDate, setFormDate] = useState<string>(() => formatLocalDate());
   const [formLotQty, setFormLotQty] = useState<number>(1);
   const [formProductName, setFormProductName] = useState<string>('800 KVAR APFC Panel');
   const [formPanelType, setFormPanelType] = useState<string>('Indoor');
   const [formLine, setFormLine] = useState<string>('Assembly Line 1');
-  const [formStartDate, setFormStartDate] = useState<string>(new Date().toISOString().substring(0, 10));
+  const [formStartDate, setFormStartDate] = useState<string>(() => formatLocalDate());
   const [formEndDate, setFormEndDate] = useState<string>('');
   const [formPpcName, setFormPpcName] = useState<string>('Rajesh Sharma');
   const [formSupName, setFormSupName] = useState<string>('Amit Verma');
@@ -299,6 +308,14 @@ export default function HomePage() {
     }
   }, [currentUser, activeTab, canView]);
 
+  // Keep Job Card creation form default line synced with active lines
+  useEffect(() => {
+    const activeNames = assemblyLines.filter((l) => l.is_active).map((l) => l.name);
+    if (activeNames.length > 0 && !activeNames.includes(formLine)) {
+      setFormLine(activeNames[0]);
+    }
+  }, [assemblyLines, formLine]);
+
   // Open Stage Wizard for a panel
   const handleOpenWizard = async (jobCardNo: string) => {
     try {
@@ -312,6 +329,22 @@ export default function HomePage() {
       console.error('Error opening stage wizard:', e);
     }
   };
+
+  // Live refresh callback for FastStageWizardModal: updates both dashboard AND active wizard stage list
+  const handleRefreshWizardAndData = useCallback(async () => {
+    await loadAllData(true);
+    if (selectedWizardJobCard) {
+      try {
+        const latest = await jobCardService.getJobCardWithStages(selectedWizardJobCard.job_card_no);
+        if (latest) {
+          setSelectedWizardJobCard(latest.jobCard);
+          setSelectedWizardStages(latest.stages);
+        }
+      } catch (e) {
+        console.error('Error refreshing open wizard stages:', e);
+      }
+    }
+  }, [loadAllData, selectedWizardJobCard]);
 
   // Automatically ensure login modal is closed when user is authenticated, and open any pending scanned wizard
   useEffect(() => {
@@ -356,6 +389,21 @@ export default function HomePage() {
       setSelectedPanelIds(new Set());
     } else {
       setSelectedPanelIds(new Set(visibleCards.map((c) => c.id)));
+    }
+  };
+
+  const handleToggleReportSelectPanel = (id: string) => {
+    const next = new Set(reportsSelectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setReportsSelectedIds(next);
+  };
+
+  const handleToggleReportSelectAll = (visibleCards: JobCard[]) => {
+    if (reportsSelectedIds.size === visibleCards.length && visibleCards.length > 0) {
+      setReportsSelectedIds(new Set());
+    } else {
+      setReportsSelectedIds(new Set(visibleCards.map((c) => c.id)));
     }
   };
 
@@ -416,14 +464,14 @@ export default function HomePage() {
   const handleCreateJobCard = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Only Supervisors and Admins can create Job Cards & QR codes
-    if (isFitter || (!canCreateJobCard && !isSupervisor && !isAdmin)) {
-      alert('Only Line Supervisors and Administrators are authorized to create Job Cards and generate QR codes.');
+    // Only Supervisors, PPC (when permitted) and Admins can create Job Cards & QR codes
+    if (isFitter || !canCreateJobCard) {
+      alert('Only authorized Supervisors, PPC, and Administrators can create Job Cards and generate QR codes.');
       return;
     }
 
-    // Supervisors and Admins create job cards directly without approval!
-    const needsApproval = !isAdmin && !isSupervisor && currentUser?.role !== 'ppc' && requiresApproval();
+    // Respect Admin "Require Admin Approval" toggle when enabled
+    const needsApproval = !isAdmin && requiresApproval();
     if (needsApproval) {
       try {
         await approvalService.createRequest({
@@ -520,10 +568,14 @@ export default function HomePage() {
   // Save Rework Log
   const handleSaveRework = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canLogRework) {
+      alert('Your account does not have permission to log rework defects.');
+      return;
+    }
     const jc = jobCards.find((j) => j.job_card_no === reworkFormJc);
 
-    // Manager approval check: Non-admins require Admin approval
-    if (requiresApproval()) {
+    // Manager approval check: respects Admin toggle
+    if (!isAdmin && requiresApproval()) {
       try {
         await approvalService.createRequest({
           request_type: 'rework_log',
@@ -566,8 +618,8 @@ export default function HomePage() {
       await auditService.logAudit({
         job_card_no: reworkFormJc,
         action: 'Logged Rework / Rejection',
-        actor_name: reworkFormSupervisor,
-        actor_role: 'supervisor',
+        actor_name: currentUser?.full_name || reworkFormSupervisor,
+        actor_role: currentUser?.role || 'supervisor',
         details: `Process: ${reworkFormProcess} | Reason: ${reworkFormReason}`,
       });
 
@@ -595,7 +647,15 @@ export default function HomePage() {
   });
 
   const handleMarkPanelDispatched = async (card: JobCard) => {
-    if (!confirm(`Confirm gate pass & final dispatch handover for ${card.job_card_no} (${card.product_name})?`)) return;
+    const openAlert = qcAlertMap.get(card.job_card_no);
+    if (openAlert) {
+      const overrideOpen = confirm(
+        `⚠️ WARNING: Panel ${card.job_card_no} still has an unresolved QC ${openAlert.defect_type} alert ("${openAlert.reason}").\n\nAre you sure you want to dispatch this panel anyway?`
+      );
+      if (!overrideOpen) return;
+    } else if (!confirm(`Confirm gate pass & final dispatch handover for ${card.job_card_no} (${card.product_name})?`)) {
+      return;
+    }
     try {
       await jobCardService.markPanelDispatched(card.id);
       await auditService.logAudit({
@@ -656,11 +716,11 @@ export default function HomePage() {
     } else if (isProdCustomDate && prodEndDate) {
       if (jc.date > prodEndDate) return false;
     } else if (prodPeriod === 'today') {
-      const today = new Date().toISOString().substring(0, 10);
+      const today = formatLocalDate();
       if (jc.date !== today) return false;
     } else if (prodPeriod === '7d' || prodPeriod === '30d' || prodPeriod === '90d') {
       const days = prodPeriod === '7d' ? 7 : prodPeriod === '30d' ? 30 : 90;
-      const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().substring(0, 10);
+      const cutoff = formatLocalDateDaysAgo(days);
       if (jc.date < cutoff) return false;
     }
 
@@ -735,7 +795,7 @@ export default function HomePage() {
             setIsImportExportModalOpen(true);
           }}
           qcReadyCount={qcReadyCount}
-          qcAlertCount={activeQCAlerts.length}
+          qcAlertCount={activeQCAlerts.filter((rw) => rw.floor_status === 'qc_alert').length}
           fgCount={fgPanels.length}
           dispatchedCount={dispatchedPanels.length}
         />
@@ -807,11 +867,13 @@ export default function HomePage() {
             { id: 'assembly-lines', label: 'Assembly', icon: Layers, color: 'bg-[#30D158]', badge: activeFloorPanels.length, allowed: isAdmin || canView('assembly-lines') },
             { id: 'fg-line', label: 'FG Line', icon: PackageCheck, color: 'bg-teal-500', badge: fgPanels.length, allowed: isAdmin || canView('fg-line') },
             { id: 'dispatched-panels', label: 'Dispatched', icon: Truck, color: 'bg-indigo-500', badge: dispatchedPanels.length, allowed: isAdmin || canView('dispatched-panels') },
-            { id: 'rework-register', label: 'QC Alerts', icon: Bell, color: 'bg-[#FF453A]', alertBadge: activeQCAlerts.length, allowed: isAdmin || canView('rework-register') },
+            { id: 'rework-register', label: 'QC Alerts', icon: Bell, color: 'bg-[#FF453A]', alertBadge: activeQCAlerts.filter((a) => a.floor_status === 'qc_alert').length, allowed: isAdmin || canView('rework-register') },
             { id: 'qr-generator', label: 'Job & QR', icon: QrCode, color: 'bg-sky-500', allowed: isAdmin || canView('qr-generator') },
             { id: 'qc-switch', label: 'QC Mode', icon: Microscope, color: 'bg-purple-500', badge: qcReadyCount, allowed: canViewQC },
             { id: 'reports', label: 'Reports', icon: FileText, color: 'bg-[#FF9F0A]', allowed: isAdmin || canView('reports') },
-            { id: isAdmin ? 'admin-portal' : 'team-performance', label: isAdmin ? 'Admin' : 'Team KPI', icon: isAdmin ? Settings : Users, color: 'bg-slate-700', allowed: isAdmin || canView('team-performance') },
+            { id: 'team-performance', label: 'Team KPI', icon: Users, color: 'bg-cyan-600', allowed: isAdmin || canView('team-performance') },
+            { id: 'audit-trail', label: 'Audit Trail', icon: ShieldCheck, color: 'bg-emerald-600', allowed: isAdmin || canView('audit-trail') },
+            { id: 'admin-portal', label: 'Admin', icon: Settings, color: 'bg-slate-700', allowed: isAdmin },
           ].filter((app) => app.allowed);
 
           return (
@@ -872,7 +934,7 @@ export default function HomePage() {
                   placeholder="Search panel number, name, customer..."
                   value={mobileHomeSearch}
                   onChange={(e) => setMobileHomeSearch(e.target.value)}
-                  className="w-full bg-transparent text-xs font-medium text-slate-900 placeholder:text-slate-500 focus:outline-none border-none"
+                  className="ios-transparent-input w-full bg-transparent text-xs font-medium text-slate-900 placeholder:text-slate-500 focus:outline-none border-none"
                 />
                 {mobileHomeSearch && (
                   <button onClick={() => setMobileHomeSearch('')} className="text-slate-400 hover:text-slate-700">
@@ -891,7 +953,7 @@ export default function HomePage() {
                     <button
                       key={jc.id}
                       onClick={() => handleOpenWizard(jc.job_card_no)}
-                      className="w-full text-left p-2.5 rounded-xl bg-white/60 hover:bg-white border border-white/40 flex items-center justify-between gap-2 transition"
+                      className="ios-glass-card w-full text-left p-2.5 rounded-xl flex items-center justify-between gap-2 transition"
                     >
                       <div className="min-w-0">
                         <span className="font-mono font-extrabold text-xs text-blue-600">{jc.job_card_no}</span>
@@ -940,7 +1002,7 @@ export default function HomePage() {
                             setActiveTab(app.id);
                           }
                         }}
-                        className="relative flex flex-col items-center justify-center p-3 rounded-2xl bg-white/45 hover:bg-white/75 border border-white/50 shadow-xs active:scale-95 transition"
+                        className="ios-glass-tile relative flex flex-col items-center justify-center p-3 rounded-2xl border border-white/40 shadow-xs active:scale-95 transition"
                       >
                         <div className={`w-11 h-11 rounded-2xl ${app.color} text-white flex items-center justify-center shadow-md mb-2`}>
                           <AppIcon className="w-5 h-5" />
@@ -1402,7 +1464,7 @@ export default function HomePage() {
                                 <QrCode className="w-3.5 h-3.5 inline" />
                               </button>
                               <a
-                                href={`/track/${jc.job_card_no}`}
+                                href={`/track/${encodeURIComponent(jc.job_card_no)}`}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-2 py-1 rounded-lg text-xs transition inline-block"
@@ -1449,7 +1511,7 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                {!canCreateJobCard && !isSupervisor && !isAdmin ? (
+                {!canCreateJobCard ? (
                   <div className="p-8 text-center space-y-3 bg-amber-50 rounded-2xl border border-amber-200 my-4">
                     <ShieldAlert className="w-10 h-10 text-amber-600 mx-auto" />
                     <h4 className="font-bold text-amber-900 text-sm">Line Supervisor Authorization Required</h4>
@@ -1526,14 +1588,16 @@ export default function HomePage() {
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="font-semibold text-slate-700">Assembly Line *</label>
-                      <button
-                        type="button"
-                        onClick={() => setIsAddLineModalOpen(true)}
-                        className="text-[11px] text-blue-600 hover:text-blue-800 font-semibold flex items-center space-x-0.5"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>Add Line</span>
-                      </button>
+                      {(isAdmin || isSupervisor) && (
+                        <button
+                          type="button"
+                          onClick={() => setIsAddLineModalOpen(true)}
+                          className="text-[11px] text-blue-600 hover:text-blue-800 font-semibold flex items-center space-x-0.5"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Add Line</span>
+                        </button>
+                      )}
                     </div>
                     <select
                       value={formLine}
@@ -1674,13 +1738,15 @@ export default function HomePage() {
                   <span className="text-xs bg-blue-100 text-blue-800 px-3 py-1 rounded-full font-bold">
                     Active: {selectedAssemblyLine}
                   </span>
-                  <button
-                    onClick={() => setIsAddLineModalOpen(true)}
-                    className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-xl text-xs font-bold shadow-sm transition flex items-center space-x-1"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Line</span>
-                  </button>
+                  {(isAdmin || isSupervisor) && (
+                    <button
+                      onClick={() => setIsAddLineModalOpen(true)}
+                      className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded-xl text-xs font-bold shadow-sm transition flex items-center space-x-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Line</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -2242,8 +2308,8 @@ export default function HomePage() {
                         key={rw.id}
                         className={`rounded-2xl p-4 border space-y-2.5 text-xs ${
                           isSentToQC
-                            ? 'bg-indigo-50/50 border-indigo-200'
-                            : 'bg-rose-50/50 border-rose-200'
+                            ? 'bg-indigo-50 border-indigo-200'
+                            : 'bg-rose-50 border-rose-200'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -2317,13 +2383,15 @@ export default function HomePage() {
                 <h3 className="font-bold text-base text-slate-900">Rework & Rejection Register</h3>
                 <p className="text-xs text-slate-500">Shop-floor rejection reasons, supervisor corrective actions</p>
               </div>
-              <button
-                onClick={() => setIsAddReworkModalOpen(true)}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-semibold shadow transition flex items-center space-x-1"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Log Rework Case</span>
-              </button>
+              {canLogRework && (
+                <button
+                  onClick={() => setIsAddReworkModalOpen(true)}
+                  className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-semibold shadow transition flex items-center space-x-1"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Log Rework Case</span>
+                </button>
+              )}
             </div>
 
             <div className="overflow-x-auto border border-slate-200 rounded-xl">
@@ -2411,8 +2479,8 @@ export default function HomePage() {
                     <button
                       onClick={() =>
                         handleOpenBatchReport(
-                          selectedPanelIds.size > 0
-                            ? jobCards.filter((j) => selectedPanelIds.has(j.id))
+                          reportsSelectedIds.size > 0
+                            ? jobCards.filter((j) => reportsSelectedIds.has(j.id))
                             : reportFilteredPanels
                         )
                       }
@@ -2420,7 +2488,7 @@ export default function HomePage() {
                     >
                       <Printer className="w-4 h-4" />
                       <span>
-                        Print {selectedPanelIds.size > 0 ? `${selectedPanelIds.size} Selected` : `All (${reportFilteredPanels.length})`}
+                        Print {reportsSelectedIds.size > 0 ? `${reportsSelectedIds.size} Selected` : `All (${reportFilteredPanels.length})`}
                       </span>
                     </button>
                   </div>
@@ -2479,15 +2547,15 @@ export default function HomePage() {
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-bold text-slate-700">
                       Showing {reportFilteredPanels.length} Panel Record{reportFilteredPanels.length !== 1 ? 's' : ''}
-                      {selectedPanelIds.size > 0 && ` (${selectedPanelIds.size} selected for printing)`}
+                      {reportsSelectedIds.size > 0 && ` (${reportsSelectedIds.size} selected for printing)`}
                     </span>
                     <button
-                      onClick={() => handleToggleSelectAll(reportFilteredPanels)}
+                      onClick={() => handleToggleReportSelectAll(reportFilteredPanels)}
                       className="text-xs text-blue-600 hover:text-blue-800 font-semibold flex items-center space-x-1"
                     >
                       <CheckSquare className="w-3.5 h-3.5" />
                       <span>
-                        {selectedPanelIds.size === reportFilteredPanels.length && reportFilteredPanels.length > 0
+                        {reportsSelectedIds.size === reportFilteredPanels.length && reportFilteredPanels.length > 0
                           ? 'Deselect All'
                           : 'Select All'}
                       </span>
@@ -2500,10 +2568,10 @@ export default function HomePage() {
                         <tr className="bg-slate-50 text-slate-500 uppercase font-semibold border-b border-slate-200">
                           <th className="py-2.5 px-3 w-8 text-center">
                             <button
-                              onClick={() => handleToggleSelectAll(reportFilteredPanels)}
+                              onClick={() => handleToggleReportSelectAll(reportFilteredPanels)}
                               className="p-0.5"
                             >
-                              {selectedPanelIds.size === reportFilteredPanels.length && reportFilteredPanels.length > 0 ? (
+                              {reportsSelectedIds.size === reportFilteredPanels.length && reportFilteredPanels.length > 0 ? (
                                 <CheckSquare className="w-4 h-4 text-blue-600" />
                               ) : (
                                 <Square className="w-4 h-4 text-slate-400" />
@@ -2527,14 +2595,14 @@ export default function HomePage() {
                           </tr>
                         ) : (
                           reportFilteredPanels.map((jc) => {
-                            const isSelected = selectedPanelIds.has(jc.id);
+                            const isSelected = reportsSelectedIds.has(jc.id);
                             return (
                               <tr
                                 key={jc.id}
                                 className={`transition ${isSelected ? 'bg-blue-50/60' : 'hover:bg-slate-50'}`}
                               >
                                 <td className="py-2.5 px-3 text-center">
-                                  <button onClick={() => handleToggleSelectPanel(jc.id)}>
+                                  <button onClick={() => handleToggleReportSelectPanel(jc.id)}>
                                     {isSelected ? (
                                       <CheckSquare className="w-4 h-4 text-blue-600" />
                                     ) : (
@@ -2668,7 +2736,7 @@ export default function HomePage() {
         onClose={() => setIsWizardOpen(false)}
         jobCard={selectedWizardJobCard}
         stages={selectedWizardStages}
-        onRefresh={loadAllData}
+        onRefresh={handleRefreshWizardAndData}
       />
 
       {/* 2. QR Code Printable Sticker Modal */}

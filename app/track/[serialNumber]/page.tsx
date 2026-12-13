@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { jobCardService } from '@/services/jobCardService';
 import { JobCard, StageLog, PRODUCTION_STAGES } from '@/types';
 import { useAuth } from '@/components/AuthContext';
+import { useTheme } from '@/components/ThemeContext';
+import { computeStageElapsedSeconds, formatSecondsHMS } from '@/lib/timeUtils';
 import { FastStageWizardModal } from '@/components/FastStageWizardModal';
 import { LoginModal } from '@/components/LoginModal';
 import { PrintablePanelReportModal } from '@/components/PrintablePanelReportModal';
@@ -87,23 +89,18 @@ export default function TrackPanelPage({
   // Find active stage
   const activeStage = stages.find((s) => s.status === 'in_progress') || stages.find((s) => s.status === 'pending');
 
-  // Live timer for currently active stage
+  // Live timer for currently active stage (freezes cleanly when paused)
   useEffect(() => {
     let interval: any = null;
     const currentRunning = stages.find((s) => s.status === 'in_progress');
-    if (currentRunning && currentRunning.started_at) {
+    if (currentRunning) {
       const updateTimer = () => {
-        const start = new Date(currentRunning.started_at!).getTime();
-        const diffSecs = Math.max(0, Math.floor((Date.now() - start) / 1000));
-        const hrs = Math.floor(diffSecs / 3600);
-        const mins = Math.floor((diffSecs % 3600) / 60);
-        const secs = diffSecs % 60;
-        setLiveElapsed(
-          `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-        );
+        setLiveElapsed(formatSecondsHMS(computeStageElapsedSeconds(currentRunning)));
       };
       updateTimer();
-      interval = setInterval(updateTimer, 1000);
+      if (!currentRunning.is_timer_paused) {
+        interval = setInterval(updateTimer, 1000);
+      }
     } else {
       setLiveElapsed('00:00:00');
     }
@@ -136,8 +133,9 @@ export default function TrackPanelPage({
   const handleShareWhatsApp = () => {
     if (!jobCard) return;
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const lineName = jobCard.assemblyLine || jobCard.assembly_line;
     const text = encodeURIComponent(
-      `*Synchro Electricals Live Tracking - ${jobCard.job_card_no}*\nProduct: ${jobCard.product_name}\nLine: ${jobCard.assemblyLine}\nCurrent Stage: ${jobCard.current_stage}\nTrack: ${origin}/track/${jobCard.job_card_no}`
+      `*Synchro Electricals Live Tracking - ${jobCard.job_card_no}*\nProduct: ${jobCard.product_name}\nLine: ${lineName}\nCurrent Stage: ${jobCard.current_stage}\nTrack: ${origin}/track/${encodeURIComponent(jobCard.job_card_no)}`
     );
     window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
   };
@@ -174,13 +172,17 @@ export default function TrackPanelPage({
     );
   }
 
+  const { isDark } = useTheme();
   const completedStagesCount = stages.filter((s) => s.status === 'completed').length;
   const progressPct = Math.round((completedStagesCount / PRODUCTION_STAGES.length) * 100);
 
-  // Chart Data: Actual vs Target Duration per stage
+  // Chart Data: Actual vs Target Duration mapped strictly by stage_index
   const chartLabels = PRODUCTION_STAGES.map((s, i) => `${i + 1}. ${s.name}`);
   const targetDurations = PRODUCTION_STAGES.map((s) => s.standardDurationHrs);
-  const actualDurations = stages.map((st) => Number(st.duration_hours || (st.status === 'completed' ? 1.5 : 0)));
+  const actualDurations = PRODUCTION_STAGES.map((_, idx) => {
+    const st = stages.find((s) => s.stage_index === idx);
+    return st ? Number(st.duration_hours || (st.status === 'completed' ? 1.5 : 0)) : 0;
+  });
 
   const chartData = {
     labels: chartLabels,
@@ -194,7 +196,7 @@ export default function TrackPanelPage({
       {
         label: 'Standard Target (Hrs)',
         data: targetDurations,
-        backgroundColor: '#cbd5e1',
+        backgroundColor: isDark ? '#475569' : '#cbd5e1',
         borderRadius: 4,
       },
     ],
@@ -207,17 +209,20 @@ export default function TrackPanelPage({
     plugins: {
       legend: {
         position: 'top' as const,
-        labels: { font: { size: 10 } },
+        labels: {
+          font: { size: 10 },
+          color: isDark ? '#e2e8f0' : '#475569',
+        },
       },
     },
     scales: {
       x: {
         beginAtZero: true,
-        ticks: { font: { size: 10 }, stepSize: 1 },
-        grid: { color: '#f1f5f9' },
+        ticks: { font: { size: 10 }, stepSize: 1, color: isDark ? '#cbd5e1' : '#64748b' },
+        grid: { color: isDark ? 'rgba(255,255,255,0.08)' : '#f1f5f9' },
       },
       y: {
-        ticks: { font: { size: 9 } },
+        ticks: { font: { size: 9 }, color: isDark ? '#e2e8f0' : '#475569' },
         grid: { display: false },
       },
     },
@@ -282,12 +287,12 @@ export default function TrackPanelPage({
         <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-sm space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
             <div>
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className="bg-blue-100 text-blue-800 text-xs font-mono font-bold px-2.5 py-0.5 rounded-full">
                   {jobCard.job_card_no}
                 </span>
                 <span className="bg-slate-100 text-slate-700 text-xs font-semibold px-2 py-0.5 rounded">
-                  {jobCard.assemblyLine}
+                  {jobCard.assemblyLine || jobCard.assembly_line}
                 </span>
                 <span className="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded">
                   {jobCard.panel_type}
@@ -314,7 +319,7 @@ export default function TrackPanelPage({
           </div>
 
           {/* Current Stage & Live Clock Banner */}
-          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700 block">
                 Current Workstation Stage
@@ -330,9 +335,11 @@ export default function TrackPanelPage({
             {/* Live Timer if In Progress */}
             {activeStage?.status === 'in_progress' ? (
               <div className="bg-white border border-amber-300 px-4 py-2 rounded-xl shadow-xs flex items-center space-x-3 shrink-0">
-                <div className="w-3 h-3 rounded-full bg-amber-500 animate-ping"></div>
+                <div className={`w-3 h-3 rounded-full bg-amber-500 ${activeStage.is_timer_paused ? '' : 'animate-ping'}`}></div>
                 <div>
-                  <div className="text-[10px] uppercase font-bold text-slate-400">Live Stage Duration</div>
+                  <div className="text-[10px] uppercase font-bold text-slate-400">
+                    {activeStage.is_timer_paused ? 'Timer Paused' : 'Live Stage Duration'}
+                  </div>
                   <div className="text-lg font-bold font-mono text-amber-600 leading-none mt-0.5">
                     {liveElapsed}
                   </div>
@@ -368,7 +375,7 @@ export default function TrackPanelPage({
 
         {/* Total Process Time Graph (How much time each process took) */}
         <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-sm space-y-4">
-          <div className="flex items-center justify-between pb-2 border-b border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
             <div className="flex items-center space-x-2">
               <div className="p-1.5 bg-blue-50 text-blue-600 rounded-lg">
                 <BarChart2 className="w-5 h-5" />

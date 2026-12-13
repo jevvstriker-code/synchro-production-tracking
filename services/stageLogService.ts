@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase/client';
 import { StageLog, PRODUCTION_STAGES } from '@/types';
+import { formatLocalDate, computeStageElapsedSeconds } from '@/lib/timeUtils';
 
 export const stageLogService = {
   async getStagesForJobCard(jobCardId: string): Promise<StageLog[]> {
@@ -39,7 +40,7 @@ export const stageLogService = {
     }
 
     const now = new Date();
-    const dateStr = now.toISOString().substring(0, 10);
+    const dateStr = formatLocalDate(now);
     const timeStr = now.toTimeString().substring(0, 8);
     const startedAt = now.toISOString();
 
@@ -65,7 +66,7 @@ export const stageLogService = {
       throw stageErr;
     }
 
-    // Update job card current_stage
+    // Update job card current_stage (do not downgrade dispatched panels)
     const stageName = PRODUCTION_STAGES[stageIndex]?.name || 'In Production';
     await supabase
       .from('job_cards')
@@ -75,7 +76,8 @@ export const stageLogService = {
         status: 'in_progress',
         updated_at: startedAt,
       })
-      .eq('id', jobCardId);
+      .eq('id', jobCardId)
+      .neq('status', 'dispatched');
 
     return updatedStage as StageLog;
   },
@@ -84,15 +86,20 @@ export const stageLogService = {
     const now = new Date();
     const { data: existing } = await supabase
       .from('stage_logs')
-      .select('accumulated_seconds, last_resumed_at, is_timer_paused')
+      .select('status, started_at, accumulated_seconds, last_resumed_at, is_timer_paused')
       .eq('id', stageId)
       .single();
 
-    let newAccumulated = existing?.accumulated_seconds || 0;
-    if (!existing?.is_timer_paused && existing?.last_resumed_at) {
-      const elapsed = Math.max(0, Math.floor((now.getTime() - new Date(existing.last_resumed_at).getTime()) / 1000));
-      newAccumulated += elapsed;
+    if (existing?.is_timer_paused) {
+      return existing as StageLog;
     }
+
+    const newAccumulated = existing
+      ? computeStageElapsedSeconds(
+          { ...existing, status: existing.status || 'in_progress', is_timer_paused: false } as StageLog,
+          now.getTime()
+        )
+      : 0;
 
     const { data: updated, error } = await supabase
       .from('stage_logs')
@@ -103,6 +110,7 @@ export const stageLogService = {
         updated_at: now.toISOString(),
       })
       .eq('id', stageId)
+      .eq('is_timer_paused', false)
       .select()
       .single();
 
@@ -158,25 +166,26 @@ export const stageLogService = {
     }
 
     const now = new Date();
-    const dateStr = now.toISOString().substring(0, 10);
+    const dateStr = formatLocalDate(now);
     const timeStr = now.toTimeString().substring(0, 8);
     const completedAt = now.toISOString();
 
-    // Fetch existing stage to calculate active elapsed working time
+    // Fetch existing stage to calculate active elapsed working time safely
     const { data: existing } = await supabase
       .from('stage_logs')
-      .select('started_at, start_date, start_time, accumulated_seconds, last_resumed_at, is_timer_paused')
+      .select('status, started_at, start_date, start_time, accumulated_seconds, last_resumed_at, is_timer_paused')
       .eq('id', stageId)
       .single();
 
-    let totalSeconds = existing?.accumulated_seconds || 0;
-    if (!existing?.is_timer_paused && existing?.last_resumed_at) {
-      const elapsed = Math.max(0, Math.floor((now.getTime() - new Date(existing.last_resumed_at).getTime()) / 1000));
-      totalSeconds += elapsed;
-    } else if (totalSeconds === 0 && existing?.started_at) {
-      const startMs = new Date(existing.started_at).getTime();
-      totalSeconds = Math.max(60, Math.floor((now.getTime() - startMs) / 1000));
-    }
+    const totalSeconds = Math.max(
+      60,
+      existing
+        ? computeStageElapsedSeconds(
+            { ...existing, status: existing.status === 'pending' ? 'in_progress' : existing.status } as StageLog,
+            now.getTime()
+          )
+        : 60
+    );
 
     const durationHours = Math.max(0.1, Number((totalSeconds / 3600).toFixed(2)));
     const durationDisplay = `${durationHours.toFixed(1)}h`;

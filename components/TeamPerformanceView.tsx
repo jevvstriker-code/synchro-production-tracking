@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { analyticsService, OperatorPerformance } from '@/services/analyticsService';
+import { useTheme } from '@/components/ThemeContext';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -28,6 +29,7 @@ import {
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
 
 export function TeamPerformanceView() {
+  const { isDark } = useTheme();
   const [performances, setPerformances] = useState<OperatorPerformance[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -78,6 +80,19 @@ export function TeamPerformanceView() {
     URL.revokeObjectURL(url);
   };
 
+  const handlePrintTeamReport = () => {
+    document.body.classList.add('printing-team-report');
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      document.body.classList.remove('printing-team-report');
+    };
+    window.addEventListener('afterprint', cleanup, { once: true });
+    setTimeout(cleanup, 60000);
+    setTimeout(() => window.print(), 100);
+  };
+
   // Comparison Chart Data
   const comparisonLabels = performances.map((p) => p.operatorName);
   const comparisonChartData = {
@@ -105,18 +120,18 @@ export function TeamPerformanceView() {
     plugins: {
       legend: {
         position: 'top' as const,
-        labels: { font: { size: 11 } },
+        labels: { font: { size: 11 }, color: isDark ? '#e2e8f0' : '#475569' },
       },
     },
     scales: {
       y: {
         beginAtZero: true,
         max: 100,
-        ticks: { font: { size: 10 }, stepSize: 20 },
-        grid: { color: '#f1f5f9' },
+        ticks: { font: { size: 10 }, stepSize: 20, color: isDark ? '#cbd5e1' : '#64748b' },
+        grid: { color: isDark ? 'rgba(255,255,255,0.08)' : '#f1f5f9' },
       },
       x: {
-        ticks: { font: { size: 10 } },
+        ticks: { font: { size: 10 }, color: isDark ? '#cbd5e1' : '#64748b' },
         grid: { display: false },
       },
     },
@@ -141,7 +156,7 @@ export function TeamPerformanceView() {
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-2 team-print-hide">
             <button
               onClick={handleExportCSV}
               className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2 rounded-xl text-xs font-semibold shadow transition flex items-center space-x-1.5"
@@ -150,7 +165,7 @@ export function TeamPerformanceView() {
               <span>Export CSV</span>
             </button>
             <button
-              onClick={() => window.print()}
+              onClick={handlePrintTeamReport}
               className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5"
             >
               <Printer className="w-4 h-4" />
@@ -204,7 +219,7 @@ export function TeamPerformanceView() {
       </div>
 
       {/* Sub Tabs: Leaderboard vs Comparison Chart */}
-      <div className="flex space-x-2 border-b border-slate-200 pb-2">
+      <div className="flex space-x-2 border-b border-slate-200 pb-2 team-print-hide">
         <button
           onClick={() => setActiveSubTab('leaderboard')}
           className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 ${

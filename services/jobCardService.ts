@@ -152,11 +152,15 @@ export const jobCardService = {
       console.error(`Error updating job card ${id}:`, error);
       throw error;
     }
-    return data as JobCard;
+    return {
+      ...data,
+      assemblyLine: data.assembly_line,
+    } as JobCard;
   },
 
   async markPanelDispatched(jobCardId: string): Promise<JobCard> {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     return this.updateJobCard(jobCardId, {
       status: 'dispatched' as JobCard['status'],
       current_stage: 'Dispatched',

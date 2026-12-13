@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase/client';
 import { JobCard, StageLog, ReworkLog, PRODUCTION_STAGES, ASSEMBLY_LINES } from '@/types';
+import { formatLocalDate, formatLocalDateDaysAgo } from '@/lib/timeUtils';
 
 export interface OperatorPerformance {
   operatorName: string;
@@ -44,14 +45,13 @@ export const analyticsService = {
     } else if (endDate) {
       jcQuery = jcQuery.lte('date', endDate);
     } else if (period && period !== 'all') {
-      const now = new Date();
-      const todayStr = now.toISOString().substring(0, 10);
+      const todayStr = formatLocalDate();
 
       if (period === 'today' || period === 'daily') {
         jcQuery = jcQuery.eq('date', todayStr);
       } else {
         const days = period === '7d' || period === 'weekly' ? 7 : period === '30d' || period === 'monthly' ? 30 : period === '90d' || period === 'quarterly' ? 90 : 30;
-        const pastDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString().substring(0, 10);
+        const pastDate = formatLocalDateDaysAgo(days);
         jcQuery = jcQuery.gte('date', pastDate);
       }
     }

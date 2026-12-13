@@ -1,7 +1,8 @@
 import { supabase } from '@/lib/supabase/client';
-import { ApprovalRequest, ApprovalRequestStatus, PRODUCTION_STAGES } from '@/types';
+import { ApprovalRequest, ApprovalRequestStatus, PRODUCTION_STAGES, StageLog } from '@/types';
 import { stageLogService } from '@/services/stageLogService';
 import { auditService } from '@/services/auditService';
+import { formatLocalDate, computeStageElapsedSeconds } from '@/lib/timeUtils';
 
 export const approvalService = {
   async getPendingRequests(): Promise<ApprovalRequest[]> {
@@ -96,23 +97,51 @@ export const approvalService = {
     // 2. Execute the underlying action
     if (req.request_type === 'stage_update') {
       const { stageId, stageIndex, status, operatorName, delayReason, delayNotes, startDate, startTime, endDate, endTime, durationHours, jobCardId } = payload;
-      
+      const now = new Date();
+      const nowIso = now.toISOString();
+
+      const { data: existingStage } = await supabase
+        .from('stage_logs')
+        .select('status, started_at, start_date, start_time, accumulated_seconds, last_resumed_at, is_timer_paused')
+        .eq('id', stageId)
+        .maybeSingle();
+
+      const computedHours =
+        durationHours !== undefined
+          ? Number(durationHours)
+          : existingStage
+          ? Math.max(
+              0.1,
+              Number(
+                (
+                  Math.max(
+                    60,
+                    computeStageElapsedSeconds(
+                      { ...existingStage, status: existingStage.status === 'pending' ? 'in_progress' : existingStage.status } as StageLog,
+                      now.getTime()
+                    )
+                  ) / 3600
+                ).toFixed(2)
+              )
+            )
+          : 0.5;
+
       const updateData: any = {
         status: status || 'completed',
         operator_name: operatorName,
         delay_reason: delayReason || 'None',
         delay_notes: delayNotes || null,
-        updated_at: new Date().toISOString(),
+        completed_at: nowIso,
+        is_timer_paused: false,
+        duration_hours: computedHours,
+        duration_display: `${computedHours.toFixed(1)}h`,
+        updated_at: nowIso,
       };
 
-      if (startDate) updateData.start_date = startDate;
-      if (startTime) updateData.start_time = startTime;
+      updateData.start_date = startDate || existingStage?.start_date || formatLocalDate(now);
+      updateData.start_time = startTime || existingStage?.start_time || now.toTimeString().substring(0, 8);
       if (endDate) updateData.end_date = endDate;
       if (endTime) updateData.end_time = endTime;
-      if (durationHours !== undefined) {
-        updateData.duration_hours = durationHours;
-        updateData.duration_display = `${durationHours}h`;
-      }
 
       const { error: stageErr } = await supabase
         .from('stage_logs')
@@ -121,27 +150,35 @@ export const approvalService = {
 
       if (stageErr) throw stageErr;
 
-      // Advance job card if completed (preserve active timers on other stages, move to FG Line when all 11 complete)
+      // Advance job card if completed (preserve active timers & never downgrade already dispatched panels)
       if (status === 'completed' && jobCardId) {
-        const { data: allStages } = await supabase
-          .from('stage_logs')
-          .select('stage_index, stage_name, status')
-          .eq('job_card_id', jobCardId)
-          .order('stage_index', { ascending: true });
-
-        const nextIncomplete = (allStages || []).find((s: any) => s.status !== 'completed');
-        const isAllComplete = !nextIncomplete;
-
-        await supabase
+        const { data: jcRow } = await supabase
           .from('job_cards')
-          .update({
-            current_stage: isAllComplete ? 'FG Line (Ready for Dispatch)' : nextIncomplete.stage_name,
-            current_stage_idx: isAllComplete ? 10 : nextIncomplete.stage_index,
-            status: isAllComplete ? 'completed' : 'in_progress',
-            production_end_date: isAllComplete ? new Date().toISOString().substring(0, 10) : null,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', jobCardId);
+          .select('status')
+          .eq('id', jobCardId)
+          .maybeSingle();
+
+        if (jcRow?.status !== 'dispatched') {
+          const { data: allStages } = await supabase
+            .from('stage_logs')
+            .select('stage_index, stage_name, status')
+            .eq('job_card_id', jobCardId)
+            .order('stage_index', { ascending: true });
+
+          const nextIncomplete = (allStages || []).find((s: any) => s.status !== 'completed');
+          const isAllComplete = !nextIncomplete;
+
+          await supabase
+            .from('job_cards')
+            .update({
+              current_stage: isAllComplete ? 'FG Line (Ready for Dispatch)' : nextIncomplete.stage_name,
+              current_stage_idx: isAllComplete ? 10 : nextIncomplete.stage_index,
+              status: isAllComplete ? 'completed' : 'in_progress',
+              production_end_date: isAllComplete ? formatLocalDate(now) : null,
+              updated_at: nowIso,
+            })
+            .eq('id', jobCardId);
+        }
       }
     } else if (req.request_type === 'job_card_create') {
       const { data: insertedJc, error: jcErr } = await supabase

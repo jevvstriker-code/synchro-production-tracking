@@ -254,26 +254,32 @@ export function AdminPortalView() {
     setFormUsername(user.username);
     setFormRole(user.role);
     setFormPin(user.pin_code);
-    setFormPassword(user.password || '');
+    setFormPassword('');
     setFormPhone(user.phone || '');
     setFormDepartment(user.department || (user.role.includes('qc') ? 'Quality Assurance' : 'Production'));
-    setFormPermissions(
-      user.permissions || {
-        view_dashboard: true,
-        view_job_cards: true,
-        view_assembly_lines: true,
-        view_audit_trail: user.role === 'admin' || user.role === 'developer',
-        view_rework: true,
-        view_reports: user.role === 'admin' || user.role === 'developer',
-        view_team_performance: user.role === 'admin' || user.role === 'developer',
-        view_qc_shop_floor: user.role === 'admin' || user.role === 'developer' || user.role === 'qc_inspector',
-        view_qc_registers: user.role === 'admin' || user.role === 'developer' || user.role === 'qc_inspector' || user.role === 'dashboard_viewer',
-        view_qc_reports: user.role === 'admin' || user.role === 'developer' || user.role === 'qc_inspector' || user.role === 'dashboard_viewer',
-        requires_admin_approval: false,
-        can_create_job_cards: user.role === 'supervisor' || user.role === 'admin' || user.role === 'developer' || user.role === 'ppc',
-        can_update_stages: true,
-      }
-    );
+    const isAdminOrDev = user.role === 'admin' || user.role === 'developer';
+    const isQC = user.role === 'qc_inspector';
+    const isViewer = user.role === 'dashboard_viewer';
+    const isSup = user.role === 'supervisor';
+    setFormPermissions({
+      view_dashboard: !isViewer ? true : true,
+      view_job_cards: !isViewer,
+      view_assembly_lines: !isViewer,
+      view_audit_trail: isAdminOrDev,
+      view_rework: true,
+      view_reports: isAdminOrDev || isSup || isQC || isViewer,
+      view_team_performance: isAdminOrDev || isViewer,
+      view_backup_restore: isAdminOrDev,
+      view_qc_dashboard: isAdminOrDev || isQC || isViewer || isSup,
+      view_qc_shop_floor: isAdminOrDev || isQC,
+      view_qc_registers: isAdminOrDev || isQC || isSup || isViewer,
+      view_qc_reports: isAdminOrDev || isQC || isViewer,
+      can_log_rework: isAdminOrDev || isQC || isSup,
+      requires_admin_approval: false,
+      can_create_job_cards: isSup || isAdminOrDev || user.role === 'ppc',
+      can_update_stages: !isViewer,
+      ...(user.permissions || {}),
+    });
     setFormMsg(null);
     setIsUserModalOpen(true);
   };
@@ -287,11 +293,14 @@ export function AdminPortalView() {
     setFormPermissions((prev) => ({
       ...prev,
       view_dashboard: true,
-      view_job_cards: !isViewer,
+      view_job_cards: !isViewer && newRole !== 'fitter',
       view_assembly_lines: !isViewer,
+      view_rework: true,
       view_reports: isAdminOrDev || isSup || isQC || isViewer,
       view_team_performance: isAdminOrDev || isViewer,
       view_audit_trail: isAdminOrDev,
+      view_backup_restore: isAdminOrDev,
+      view_qc_dashboard: isAdminOrDev || isQC || isSup || isViewer,
       view_qc_shop_floor: isAdminOrDev || isQC,
       view_qc_registers: isAdminOrDev || isQC || isSup || isViewer,
       view_qc_reports: isAdminOrDev || isQC || isViewer,
@@ -783,8 +792,8 @@ export function AdminPortalView() {
 
       {/* Tab: Manager Approvals Queue */}
       {activeAdminTab === 'approvals' && (
-        <div className="cyber-card rounded-2xl p-4 sm:p-5 shadow-xl border border-cyan-500/25 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+        <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-slate-200/90 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
             <div>
               <h3 className="font-bold text-sm text-slate-900 flex items-center space-x-2">
                 <CheckSquare className="w-4 h-4 text-amber-500" />
@@ -980,53 +989,52 @@ export function AdminPortalView() {
             </button>
           </div>
 
-          {/* Mobile Card View for Staff Directory */}
+          {/* Mobile Card View for Assembly Lines */}
           <div className="md:hidden space-y-2.5">
-            {isLoading ? (
-              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">Loading accounts...</div>
-            ) : filteredUsers.length === 0 ? (
-              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">No staff accounts match search.</div>
+            {assemblyLines.length === 0 ? (
+              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">No assembly lines found.</div>
             ) : (
-              filteredUsers.map((u) => (
-                <div key={u.id} className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50/60 space-y-2 text-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h4 className="font-bold text-slate-900 text-sm truncate">{u.full_name}</h4>
-                      <p className="text-[11px] text-slate-500 font-mono">@{u.username} • PIN: <strong className="text-slate-800">{u.pin_code}</strong></p>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
-                      {u.role.replace(/_/g, ' ')}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-200">
-                    <button
-                      onClick={() => handleToggleUserActive(u.id, u.is_active)}
-                      className="text-[11px] font-semibold"
-                    >
-                      {u.is_active ? (
-                        <span className="text-emerald-600 flex items-center"><CheckCircle className="w-3.5 h-3.5 mr-1" /> Active</span>
-                      ) : (
-                        <span className="text-red-500 flex items-center"><XCircle className="w-3.5 h-3.5 mr-1" /> Inactive</span>
-                      )}
-                    </button>
-                    <div className="flex items-center space-x-1.5">
-                      <button
-                        onClick={() => handleOpenEditUser(u)}
-                        className="px-2.5 py-1 bg-blue-600 text-white rounded-lg text-[11px] font-bold flex items-center space-x-1"
+              assemblyLines.map((line) => {
+                const linePanels = jobCards.filter(
+                  (j) => (j.assemblyLine || j.assembly_line) === line.name
+                );
+                const activeCount = linePanels.filter(
+                  (j) => j.status === 'in_progress' || j.status === 'delayed'
+                ).length;
+
+                return (
+                  <div key={line.id} className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50/60 space-y-2 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="font-bold text-slate-900 text-sm">{line.name}</h4>
+                        <p className="text-[11px] text-slate-500 font-mono">
+                          Code: {line.line_code || '—'} • Cap: {line.capacity || 10} panels
+                        </p>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          Supervisor: {line.supervisor_name || 'General Supervisor'} • Active: <strong className="text-blue-600">{activeCount}</strong>
+                        </p>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                          line.is_active
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-rose-50 text-rose-700 border-rose-200'
+                        }`}
                       >
-                        <Edit className="w-3 h-3" />
-                        <span>Permissions</span>
-                      </button>
+                        {line.is_active ? 'Active' : 'Inactive'}
+                      </span>
+                    </div>
+                    <div className="flex justify-end pt-2 border-t border-slate-200">
                       <button
-                        onClick={() => handleDeleteUser(u.id, u.username)}
-                        className="p-1.5 bg-rose-50 text-rose-600 rounded-lg"
+                        onClick={() => handleToggleLineActive(line.id, line.is_active, line.name)}
+                        className="px-3 py-1 bg-white border border-slate-200 rounded-xl text-[11px] font-semibold text-slate-700"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        {line.is_active ? 'Deactivate' : 'Activate'}
                       </button>
                     </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
 
@@ -1142,50 +1150,38 @@ export function AdminPortalView() {
           )}
 
           {/* 11 Stages Timestamp Table */}
-          {/* Mobile Card View for Staff Directory */}
+          {/* Mobile Card View for Panel Stage Timestamps */}
           <div className="md:hidden space-y-2.5">
-            {isLoading ? (
-              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">Loading accounts...</div>
-            ) : filteredUsers.length === 0 ? (
-              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">No staff accounts match search.</div>
+            {panelStages.length === 0 ? (
+              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">Loading stage logs...</div>
             ) : (
-              filteredUsers.map((u) => (
-                <div key={u.id} className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50/60 space-y-2 text-xs">
+              panelStages.map((st, idx) => (
+                <div key={st.id} className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50/60 space-y-2 text-xs">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h4 className="font-bold text-slate-900 text-sm truncate">{u.full_name}</h4>
-                      <p className="text-[11px] text-slate-500 font-mono">@{u.username} • PIN: <strong className="text-slate-800">{u.pin_code}</strong></p>
+                    <div>
+                      <h4 className="font-bold text-slate-900 text-sm">{idx + 1}. {st.stage_name}</h4>
+                      <p className="text-[11px] text-slate-500 font-mono">
+                        Start: {st.start_date ? `${st.start_date} ${st.start_time || ''}` : '—'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 font-mono">
+                        End: {st.end_date ? `${st.end_date} ${st.end_time || ''}` : '—'}
+                      </p>
                     </div>
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
-                      {u.role.replace(/_/g, ' ')}
+                    <span className="font-mono font-bold text-blue-600 text-xs shrink-0">
+                      {st.duration_display || (st.duration_hours ? `${st.duration_hours}h` : '—')}
                     </span>
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                    <span className="text-[11px] text-slate-600">
+                      Operator: {st.operator_name || '—'} {st.is_admin_override ? '(Overridden)' : ''}
+                    </span>
                     <button
-                      onClick={() => handleToggleUserActive(u.id, u.is_active)}
-                      className="text-[11px] font-semibold"
+                      onClick={() => handleOpenStageOverride(st)}
+                      className="px-2.5 py-1 bg-blue-600 text-white rounded-lg text-[11px] font-bold flex items-center space-x-1"
                     >
-                      {u.is_active ? (
-                        <span className="text-emerald-600 flex items-center"><CheckCircle className="w-3.5 h-3.5 mr-1" /> Active</span>
-                      ) : (
-                        <span className="text-red-500 flex items-center"><XCircle className="w-3.5 h-3.5 mr-1" /> Inactive</span>
-                      )}
+                      <Edit3 className="w-3 h-3" />
+                      <span>Override</span>
                     </button>
-                    <div className="flex items-center space-x-1.5">
-                      <button
-                        onClick={() => handleOpenEditUser(u)}
-                        className="px-2.5 py-1 bg-blue-600 text-white rounded-lg text-[11px] font-bold flex items-center space-x-1"
-                      >
-                        <Edit className="w-3 h-3" />
-                        <span>Permissions</span>
-                      </button>
-                      <button
-                        onClick={() => handleDeleteUser(u.id, u.username)}
-                        className="p-1.5 bg-rose-50 text-rose-600 rounded-lg"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
                   </div>
                 </div>
               ))
@@ -1369,51 +1365,22 @@ export function AdminPortalView() {
             <span className="text-xs text-slate-500">Latest 100 entries</span>
           </div>
 
-          {/* Mobile Card View for Staff Directory */}
+          {/* Mobile Card View for Audit Logs */}
           <div className="md:hidden space-y-2.5">
-            {isLoading ? (
-              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">Loading accounts...</div>
-            ) : filteredUsers.length === 0 ? (
-              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">No staff accounts match search.</div>
+            {auditLogs.length === 0 ? (
+              <div className="text-center py-6 text-xs text-slate-500 border border-slate-200 rounded-xl">No audit entries found.</div>
             ) : (
-              filteredUsers.map((u) => (
-                <div key={u.id} className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50/60 space-y-2 text-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h4 className="font-bold text-slate-900 text-sm truncate">{u.full_name}</h4>
-                      <p className="text-[11px] text-slate-500 font-mono">@{u.username} • PIN: <strong className="text-slate-800">{u.pin_code}</strong></p>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
-                      {u.role.replace(/_/g, ' ')}
-                    </span>
+              auditLogs.map((log) => (
+                <div key={log.id} className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50/60 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold text-blue-600">{log.job_card_no}</span>
+                    <span className="text-[10px] font-mono text-slate-500">{log.timestamp.substring(0, 16).replace('T', ' ')}</span>
                   </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-200">
-                    <button
-                      onClick={() => handleToggleUserActive(u.id, u.is_active)}
-                      className="text-[11px] font-semibold"
-                    >
-                      {u.is_active ? (
-                        <span className="text-emerald-600 flex items-center"><CheckCircle className="w-3.5 h-3.5 mr-1" /> Active</span>
-                      ) : (
-                        <span className="text-red-500 flex items-center"><XCircle className="w-3.5 h-3.5 mr-1" /> Inactive</span>
-                      )}
-                    </button>
-                    <div className="flex items-center space-x-1.5">
-                      <button
-                        onClick={() => handleOpenEditUser(u)}
-                        className="px-2.5 py-1 bg-blue-600 text-white rounded-lg text-[11px] font-bold flex items-center space-x-1"
-                      >
-                        <Edit className="w-3 h-3" />
-                        <span>Permissions</span>
-                      </button>
-                      <button
-                        onClick={() => handleDeleteUser(u.id, u.username)}
-                        className="p-1.5 bg-rose-50 text-rose-600 rounded-lg"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
+                  <h4 className="font-bold text-slate-900 text-sm">{log.action}</h4>
+                  <p className="text-[11px] text-slate-600">
+                    {log.actor_name} <span className="text-blue-600 font-medium">({log.actor_role})</span>
+                  </p>
+                  {log.details && <p className="text-[11px] text-slate-500 pt-1 border-t border-slate-200">{log.details}</p>}
                 </div>
               ))
             )}
@@ -1622,8 +1589,8 @@ export function AdminPortalView() {
 
       {/* Add / Edit User Modal */}
       {isUserModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150 my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3 className="text-base font-bold text-slate-900 flex items-center space-x-2">
                 <Users className="w-5 h-5 text-blue-600" />
@@ -1838,6 +1805,7 @@ export function AdminPortalView() {
                       { key: 'view_reports', label: 'Production Reports' },
                       { key: 'view_team_performance', label: 'Team Telemetry' },
                       { key: 'view_audit_trail', label: 'Audit Trail' },
+                      { key: 'view_backup_restore', label: 'Backup & Restore' },
                     ].map((item) => (
                       <label key={item.key} className="flex items-center space-x-2 cursor-pointer">
                         <input
@@ -1861,6 +1829,7 @@ export function AdminPortalView() {
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     {[
+                      { key: 'view_qc_dashboard', label: 'QC Analytics Dashboard' },
                       { key: 'view_qc_shop_floor', label: 'QC Checksheet & Entry' },
                       { key: 'view_qc_registers', label: 'QC & Defect Registers' },
                       { key: 'view_qc_reports', label: 'QC Analytics & A4 Reports' },

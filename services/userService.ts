@@ -31,8 +31,8 @@ export const userService = {
     const cleanId = identifier.trim();
     const cleanSecret = (secret || '').trim();
 
-    // 1. Try PIN authentication first (fast mobile phone login)
-    if (!cleanSecret || cleanSecret === cleanId) {
+    // 1. Try PIN authentication ONLY when no separate password secret was supplied
+    if (!cleanSecret) {
       const { data: byPin } = await supabase
         .from('app_users')
         .select('*')

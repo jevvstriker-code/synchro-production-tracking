@@ -20,7 +20,7 @@ export function PrintableJobCardModal({ isOpen, onClose, jobCard }: PrintableJob
   useEffect(() => {
     if (isOpen && jobCard) {
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      const url = `${origin}/track/${jobCard.job_card_no}`;
+      const url = `${origin}/track/${encodeURIComponent(jobCard.job_card_no)}`;
       setTrackingUrl(url);
 
       QRCode.toDataURL(url, {
@@ -39,6 +39,16 @@ export function PrintableJobCardModal({ isOpen, onClose, jobCard }: PrintableJob
   if (!isOpen || !jobCard) return null;
 
   const handlePrint = () => {
+    const originalTitle = document.title;
+    document.title = `QR_Sticker_${jobCard.job_card_no}`;
+    let restored = false;
+    const restoreTitle = () => {
+      if (restored) return;
+      restored = true;
+      document.title = originalTitle;
+    };
+    window.addEventListener('afterprint', restoreTitle, { once: true });
+    setTimeout(restoreTitle, 60000);
     window.print();
   };
 
@@ -49,29 +59,38 @@ export function PrintableJobCardModal({ isOpen, onClose, jobCard }: PrintableJob
   };
 
   const handleShareWhatsApp = () => {
+    const lineName = jobCard.assemblyLine || jobCard.assembly_line;
     const text = encodeURIComponent(
-      `*Synchro Electricals Pvt. Ltd. - Production Tracker*\nPanel: ${jobCard.product_name} (${jobCard.job_card_no})\nAssembly Line: ${jobCard.assemblyLine}\nCurrent Stage: ${jobCard.current_stage}\n\nLive Tracking URL:\n${trackingUrl}`
+      `*Synchro Electricals Pvt. Ltd. - Production Tracker*\nPanel: ${jobCard.product_name} (${jobCard.job_card_no})\nAssembly Line: ${lineName}\nCurrent Stage: ${jobCard.current_stage}\n\nLive Tracking URL:\n${trackingUrl}`
     );
     window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
   };
 
   const handleShareEmail = () => {
+    const lineName = jobCard.assemblyLine || jobCard.assembly_line;
     const subject = encodeURIComponent(`Production Tracking: ${jobCard.job_card_no} - ${jobCard.product_name}`);
     const body = encodeURIComponent(
-      `Synchro Electricals Pvt. Ltd. Production Update\n\nJob Card: ${jobCard.job_card_no}\nProduct: ${jobCard.product_name}\nAssembly Line: ${jobCard.assemblyLine}\nCurrent Stage: ${jobCard.current_stage}\n\nTrack Live Status:\n${trackingUrl}`
+      `Synchro Electricals Pvt. Ltd. Production Update\n\nJob Card: ${jobCard.job_card_no}\nProduct: ${jobCard.product_name}\nAssembly Line: ${lineName}\nCurrent Stage: ${jobCard.current_stage}\n\nTrack Live Status:\n${trackingUrl}`
     );
     window.open(`mailto:?subject=${subject}&body=${body}`);
   };
 
   // Generate and Download clean PNG image sticker
   const handleDownloadStickerPNG = () => {
+    if (!qrDataUrl) {
+      alert('QR Code is still generating. Please wait a second and try again.');
+      return;
+    }
     setIsDownloading(true);
     try {
       const canvas = document.createElement('canvas');
       canvas.width = 600;
       canvas.height = 750;
       const ctx = canvas.getContext('2d');
-      if (!ctx) return;
+      if (!ctx) {
+        setIsDownloading(false);
+        return;
+      }
 
       // Background
       ctx.fillStyle = '#ffffff';
@@ -120,7 +139,7 @@ export function PrintableJobCardModal({ isOpen, onClose, jobCard }: PrintableJob
         ctx.fillStyle = '#475569';
         ctx.font = 'bold 18px Arial, sans-serif';
         ctx.textAlign = 'right';
-        ctx.fillText(jobCard.assemblyLine, canvas.width - 50, 500);
+        ctx.fillText(jobCard.assemblyLine || jobCard.assembly_line, canvas.width - 50, 500);
 
         ctx.textAlign = 'left';
         ctx.fillStyle = '#0f172a';
@@ -156,6 +175,9 @@ export function PrintableJobCardModal({ isOpen, onClose, jobCard }: PrintableJob
         a.download = `Sticker_${jobCard.job_card_no}.png`;
         a.href = canvas.toDataURL('image/png');
         a.click();
+        setIsDownloading(false);
+      };
+      qrImg.onerror = () => {
         setIsDownloading(false);
       };
       qrImg.src = qrDataUrl;

@@ -42,35 +42,60 @@ export function useAuthController() {
     quote: string;
   } | null>(null);
 
+  const canUserViewQC = useCallback((u: AppUser | null): boolean => {
+    if (!u || u.role === 'fitter') return false;
+    if (['admin', 'developer', 'qc_inspector', 'supervisor', 'dashboard_viewer'].includes(u.role)) return true;
+    const p = u.permissions;
+    return !!(p?.view_qc_shop_floor || p?.view_qc_registers || p?.view_qc_reports || p?.view_qc_dashboard);
+  }, []);
+
   useEffect(() => {
+    let isMounted = true;
     try {
-      // 1. Session persistence for active browser tab & cross-tab QR scans:
-      // Persists user session so when phone camera or external QR scanner opens panel link,
-      // the user is ALREADY authenticated and does NOT get blocked by login prompts or hanging modals!
+      // 1. Session persistence for active browser tab & cross-tab QR scans
       const storedUser = sessionStorage.getItem(AUTH_STORAGE_KEY) || localStorage.getItem(AUTH_STORAGE_KEY);
       if (storedUser) {
         try {
           const user: AppUser = JSON.parse(storedUser);
           setCurrentUser(user);
-          // Also sync to sessionStorage if it was loaded from localStorage
           try {
             sessionStorage.setItem(AUTH_STORAGE_KEY, storedUser);
           } catch {}
-          // If fitter, force production mode
           if (user.role === 'fitter') {
             setPortalModeState('production');
           } else {
             const storedMode = (sessionStorage.getItem(PORTAL_MODE_KEY) || localStorage.getItem(PORTAL_MODE_KEY)) as 'production' | 'qc' | null;
-            if (storedMode) setPortalModeState(storedMode);
+            if (storedMode === 'qc' && canUserViewQC(user)) {
+              setPortalModeState('qc');
+            }
           }
+
+          // Re-verify active status and fresh RBAC permissions from Supabase silently
+          userService.getUserById(user.id).then((fresh) => {
+            if (!isMounted) return;
+            if (!fresh || !fresh.is_active) {
+              setCurrentUser(null);
+              setPortalModeState('production');
+              try {
+                sessionStorage.removeItem(AUTH_STORAGE_KEY);
+                localStorage.removeItem(AUTH_STORAGE_KEY);
+                sessionStorage.removeItem(PORTAL_MODE_KEY);
+                localStorage.removeItem(PORTAL_MODE_KEY);
+              } catch {}
+              return;
+            }
+            setCurrentUser(fresh);
+            try {
+              const serialized = JSON.stringify(fresh);
+              sessionStorage.setItem(AUTH_STORAGE_KEY, serialized);
+              if (localStorage.getItem(AUTH_STORAGE_KEY)) {
+                localStorage.setItem(AUTH_STORAGE_KEY, serialized);
+              }
+            } catch {}
+          }).catch(() => {});
         } catch {
           sessionStorage.removeItem(AUTH_STORAGE_KEY);
           localStorage.removeItem(AUTH_STORAGE_KEY);
-        }
-      } else {
-        const storedMode = localStorage.getItem(PORTAL_MODE_KEY) as 'production' | 'qc' | null;
-        if (storedMode) {
-          setPortalModeState(storedMode);
         }
       }
 
@@ -83,11 +108,28 @@ export function useAuthController() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+
+    // Cross-tab logout sync
+    const handleStorageChange = (ev: StorageEvent) => {
+      if (ev.key === AUTH_STORAGE_KEY && !ev.newValue) {
+        setCurrentUser(null);
+        setPortalModeState('production');
+        try {
+          sessionStorage.removeItem(AUTH_STORAGE_KEY);
+          sessionStorage.removeItem(PORTAL_MODE_KEY);
+        } catch {}
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+
+    return () => {
+      isMounted = false;
+      window.removeEventListener('storage', handleStorageChange);
+    };
+  }, [canUserViewQC]);
 
   const setPortalMode = useCallback((mode: 'production' | 'qc') => {
-    // Fitters are never allowed to switch to QC mode
-    if (currentUser?.role === 'fitter') {
+    if (mode === 'qc' && !canUserViewQC(currentUser)) {
       setPortalModeState('production');
       return;
     }
@@ -98,7 +140,7 @@ export function useAuthController() {
     } catch (e) {
       console.error('Failed to save portal mode', e);
     }
-  }, [currentUser]);
+  }, [currentUser, canUserViewQC]);
 
   const setAnimationsEnabled = useCallback((enabled: boolean) => {
     setAnimationsEnabledState(enabled);
@@ -119,30 +161,33 @@ export function useAuthController() {
     return PRODUCTION_PUNS[Math.floor(Math.random() * PRODUCTION_PUNS.length)];
   };
 
-  const loginWithPin = useCallback(async (pin: string, requestedMode?: 'production' | 'qc'): Promise<AppUser | null> => {
+  const loginWithPin = useCallback(async (pin: string, requestedMode?: 'production' | 'qc', rememberMe: boolean = true): Promise<AppUser | null> => {
     setIsLoading(true);
     setAuthError(null);
     try {
       const user = await userService.authenticate(pin);
       if (user) {
         setCurrentUser(user);
-        // Persist session across page refreshes and external QR scans
         try {
           const userStr = JSON.stringify(user);
           sessionStorage.setItem(AUTH_STORAGE_KEY, userStr);
-          localStorage.setItem(AUTH_STORAGE_KEY, userStr);
+          if (rememberMe) localStorage.setItem(AUTH_STORAGE_KEY, userStr);
+          else localStorage.removeItem(AUTH_STORAGE_KEY);
         } catch (err) {
           console.warn('Storage write failed', err);
         }
-        
-        // Determine portal mode: fitters are strictly production only
+
         let mode: 'production' | 'qc' = 'production';
-        if (user.role === 'fitter') {
+        if (!canUserViewQC(user)) {
           mode = 'production';
         } else {
           mode = requestedMode || (user.role === 'qc_inspector' || user.role === 'dashboard_viewer' ? 'qc' : 'production');
         }
-        setPortalMode(mode);
+        setPortalModeState(mode);
+        try {
+          sessionStorage.setItem(PORTAL_MODE_KEY, mode);
+          if (rememberMe) localStorage.setItem(PORTAL_MODE_KEY, mode);
+        } catch {}
 
         const quote = getRandomQuote(mode, user.role);
         if (animationsEnabled) {
@@ -164,32 +209,36 @@ export function useAuthController() {
     } finally {
       setIsLoading(false);
     }
-  }, [setPortalMode, animationsEnabled]);
+  }, [canUserViewQC, animationsEnabled]);
 
   const loginWithCredentials = useCallback(
-    async (username: string, passwordOrPin: string, requestedMode?: 'production' | 'qc'): Promise<AppUser | null> => {
+    async (username: string, passwordOrPin: string, requestedMode?: 'production' | 'qc', rememberMe: boolean = true): Promise<AppUser | null> => {
       setIsLoading(true);
       setAuthError(null);
       try {
         const user = await userService.authenticate(username, passwordOrPin);
         if (user) {
           setCurrentUser(user);
-          // Persist session across page refreshes and external QR scans
           try {
             const userStr = JSON.stringify(user);
             sessionStorage.setItem(AUTH_STORAGE_KEY, userStr);
-            localStorage.setItem(AUTH_STORAGE_KEY, userStr);
+            if (rememberMe) localStorage.setItem(AUTH_STORAGE_KEY, userStr);
+            else localStorage.removeItem(AUTH_STORAGE_KEY);
           } catch (err) {
             console.warn('Storage write failed', err);
           }
-          
+
           let mode: 'production' | 'qc' = 'production';
-          if (user.role === 'fitter') {
+          if (!canUserViewQC(user)) {
             mode = 'production';
           } else {
             mode = requestedMode || (user.role === 'qc_inspector' || user.role === 'dashboard_viewer' ? 'qc' : 'production');
           }
-          setPortalMode(mode);
+          setPortalModeState(mode);
+          try {
+            sessionStorage.setItem(PORTAL_MODE_KEY, mode);
+            if (rememberMe) localStorage.setItem(PORTAL_MODE_KEY, mode);
+          } catch {}
 
           const quote = getRandomQuote(mode, user.role);
           if (animationsEnabled) {
@@ -212,16 +261,19 @@ export function useAuthController() {
         setIsLoading(false);
       }
     },
-    [setPortalMode, animationsEnabled]
+    [canUserViewQC, animationsEnabled]
   );
 
   const logout = useCallback(() => {
     setCurrentUser(null);
+    setPortalModeState('production');
     setWelcomeBanner(null);
     setWelcomeModalData(null);
     try {
       localStorage.removeItem(AUTH_STORAGE_KEY);
       sessionStorage.removeItem(AUTH_STORAGE_KEY);
+      localStorage.removeItem(PORTAL_MODE_KEY);
+      sessionStorage.removeItem(PORTAL_MODE_KEY);
     } catch {}
   }, []);
 
@@ -239,21 +291,39 @@ export function useAuthController() {
         return moduleId === 'dashboard' || moduleId === 'qc-dashboard';
       }
 
-      // 3. Check granular permissions configured by Admin
-      if (currentUser.permissions) {
-        // Fitters can NEVER generate job cards or QR codes (only supervisors and admins can)
-        if (currentUser.role === 'fitter' && moduleId === 'qr-generator') {
+      // 3. Enforce role-hardened restrictions first for fitters
+      if (currentUser.role === 'fitter') {
+        if (moduleId.startsWith('qc-') || moduleId === 'qc-management' || moduleId === 'admin-portal' || moduleId === 'reports' || moduleId === 'audit-trail' || moduleId === 'qr-generator') {
           return false;
         }
-        // FG Line & Dispatched Panels inherit from assembly_lines / dashboard permissions
+      }
+
+      // 4. Check granular permissions configured by Admin (with explicit module key mapping)
+      if (currentUser.permissions) {
+        const perms = currentUser.permissions;
+        if (moduleId === 'qr-generator' && perms.view_job_cards !== undefined) {
+          return !!perms.view_job_cards;
+        }
+        if (moduleId === 'rework-register' && perms.view_rework !== undefined) {
+          return !!perms.view_rework;
+        }
+        if (moduleId === 'qc-dashboard') {
+          if (perms.view_qc_dashboard !== undefined) return !!perms.view_qc_dashboard;
+          if (currentUser.role !== 'qc_inspector') {
+            return !!(perms.view_qc_shop_floor || perms.view_qc_registers || perms.view_qc_reports || perms.view_dashboard);
+          }
+        }
         if (moduleId === 'fg-line' || moduleId === 'dispatched-panels') {
-          if (currentUser.permissions.view_assembly_lines !== undefined) {
-            return !!currentUser.permissions.view_assembly_lines;
+          if (currentUser.role === 'dashboard_viewer') {
+            return !!(perms.view_dashboard || perms.view_reports || perms.view_assembly_lines);
+          }
+          if (perms.view_assembly_lines !== undefined) {
+            return !!perms.view_assembly_lines;
           }
         }
         const key = `view_${moduleId.replace(/-/g, '_')}` as keyof typeof currentUser.permissions;
-        if (currentUser.permissions[key] !== undefined) {
-          return !!currentUser.permissions[key];
+        if (perms[key] !== undefined) {
+          return !!perms[key];
         }
       }
 
@@ -292,30 +362,36 @@ export function useAuthController() {
   );
 
   const requiresApproval = useCallback((): boolean => {
-    // Admin, Developer, Supervisor, and Fitter can update stages without approval!
-    if (
-      currentUser?.role === 'admin' ||
-      currentUser?.role === 'developer' ||
-      currentUser?.role === 'supervisor' ||
-      currentUser?.role === 'fitter'
-    ) {
+    if (currentUser?.role === 'admin' || currentUser?.role === 'developer') {
       return false;
     }
-
-    // Check specific user flag if configured for other roles
     if (currentUser?.permissions?.requires_admin_approval !== undefined) {
       return !!currentUser.permissions.requires_admin_approval;
     }
-
     return false;
   }, [currentUser]);
 
   const canCreateJobCard =
     currentUser?.role === 'admin' ||
     currentUser?.role === 'developer' ||
-    currentUser?.role === 'supervisor' ||
-    currentUser?.role === 'ppc' ||
-    (currentUser?.role !== 'fitter' && !!currentUser?.permissions?.can_create_job_cards);
+    (currentUser?.role !== 'fitter' &&
+      (currentUser?.permissions?.can_create_job_cards !== undefined
+        ? !!currentUser.permissions.can_create_job_cards
+        : currentUser?.role === 'supervisor' || currentUser?.role === 'ppc'));
+
+  const canUpdateStages =
+    currentUser?.role === 'admin' ||
+    currentUser?.role === 'developer' ||
+    (currentUser?.permissions?.can_update_stages !== undefined
+      ? !!currentUser.permissions.can_update_stages
+      : currentUser?.role === 'supervisor' || currentUser?.role === 'fitter' || currentUser?.role === 'ppc' || currentUser?.role === 'qc_inspector');
+
+  const canLogRework =
+    currentUser?.role === 'admin' ||
+    currentUser?.role === 'developer' ||
+    (currentUser?.permissions?.can_log_rework !== undefined
+      ? !!currentUser.permissions.can_log_rework
+      : currentUser?.role === 'supervisor' || currentUser?.role === 'qc_inspector');
 
   return {
     currentUser,
@@ -336,17 +412,12 @@ export function useAuthController() {
     isFitter: currentUser?.role === 'fitter',
     isQCInspector: currentUser?.role === 'qc_inspector',
     isDashboardViewer: currentUser?.role === 'dashboard_viewer',
-    canViewQC: currentUser
-      ? currentUser.role !== 'fitter' &&
-        (currentUser.role === 'admin' ||
-          currentUser.role === 'developer' ||
-          currentUser.role === 'qc_inspector' ||
-          currentUser.role === 'supervisor' ||
-          currentUser.role === 'dashboard_viewer')
-      : false,
+    canViewQC: canUserViewQC(currentUser),
     canView,
     requiresApproval,
     canCreateJobCard,
+    canUpdateStages,
+    canLogRework,
     loginWithPin,
     loginWithCredentials,
     logout,

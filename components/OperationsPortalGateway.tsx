@@ -57,9 +57,9 @@ export function OperationsPortalGateway({ onSuccess, closable = false, onClose }
       return;
     }
 
-    // If identifier is 4 digits numeric and no password was typed, authenticate via PIN directly!
-    if (/^\d{4}$/.test(idVal) && !passVal) {
-      const user = await loginWithPin(idVal, selectedApp);
+    // If identifier is 4-6 digits numeric and no password was typed, authenticate via PIN directly!
+    if (/^\d{4,6}$/.test(idVal) && !passVal) {
+      const user = await loginWithPin(idVal, selectedApp, rememberMe);
       if (user) {
         if (onClose) onClose();
         if (onSuccess) onSuccess();
@@ -74,7 +74,7 @@ export function OperationsPortalGateway({ onSuccess, closable = false, onClose }
       return;
     }
 
-    const user = await loginWithCredentials(idVal, passVal, selectedApp);
+    const user = await loginWithCredentials(idVal, passVal, selectedApp, rememberMe);
     if (user) {
       if (onClose) onClose();
       if (onSuccess) onSuccess();
@@ -83,14 +83,15 @@ export function OperationsPortalGateway({ onSuccess, closable = false, onClose }
     }
   };
 
-  // Touch Keypad submit for shop floor
+  // Touch Keypad submit for shop floor (guarded against rapid double taps during auth)
   const handleKeypadPress = async (digit: string) => {
-    if (pin.length < 6) {
+    if (isLoading) return;
+    if (pin.length < 4) {
       const nextPin = pin + digit;
       setPin(nextPin);
       if (nextPin.length === 4) {
         setTimeout(async () => {
-          const user = await loginWithPin(nextPin, selectedApp);
+          const user = await loginWithPin(nextPin, selectedApp, rememberMe);
           if (user) {
             setPin('');
             if (onClose) onClose();
@@ -104,11 +105,11 @@ export function OperationsPortalGateway({ onSuccess, closable = false, onClose }
     }
   };
 
-  // Fast demo role login without displaying passwords on screen
+  // Fast floor role shortcut without exposing root Admin / Developer accounts
   const handleFastRoleSelect = async (rolePin: string, mode: 'production' | 'qc') => {
     setLocalError(null);
     setSelectedApp(mode);
-    const user = await loginWithPin(rolePin, mode);
+    const user = await loginWithPin(rolePin, mode, rememberMe);
     if (user) {
       if (onClose) onClose();
       if (onSuccess) onSuccess();
@@ -363,8 +364,8 @@ export function OperationsPortalGateway({ onSuccess, closable = false, onClose }
         <div className="w-full space-y-3 pt-1">
           <div className="relative flex items-center justify-center">
             <div className="border-t border-slate-200 w-full" />
-            <span className="px-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap bg-[#f8fafc]">
-              — OR SELECT APPLICATION —
+            <span className="px-3 py-0.5 rounded-full text-[11px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap bg-slate-100 border border-slate-200">
+              OR SELECT APPLICATION
             </span>
             <div className="border-t border-slate-200 w-full" />
           </div>
@@ -437,20 +438,18 @@ export function OperationsPortalGateway({ onSuccess, closable = false, onClose }
           </div>
         </div>
 
-        {/* Quick Demo Access Pills */}
+        {/* Quick Floor Role Access Pills (Admin / Developer sign in securely via PIN or Password above) */}
         <div className="w-full pt-1 space-y-2">
           <div className="flex items-center justify-between text-[11px] text-slate-400 font-semibold px-1">
-            <span>QUICK ROLE ACCESS</span>
-            <span>1-CLICK SIGN-IN</span>
+            <span>QUICK FLOOR ACCESS</span>
+            <span>ADMIN / DEV: USE PIN ABOVE</span>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {[
               { name: 'Nirav Kikani', role: 'Fitter • Line 1', pin: '3122', mode: 'production' as const },
-              { name: 'Dipen Malli', role: 'QC Inspector', pin: '4401', mode: 'qc' as const },
+              { name: 'Darshan Sarvaiya', role: 'QC Inspector', pin: '4401', mode: 'qc' as const },
               { name: 'Khimji Gadhiya', role: 'Supervisor', pin: '6530', mode: 'production' as const },
               { name: 'Chirag Hathaliya', role: 'PPC Planning', pin: '3105', mode: 'production' as const },
-              { name: 'Admin Manager', role: 'Root Admin', pin: '2619', mode: 'production' as const },
-              { name: 'Developer Master', role: 'Full Root Access', pin: '9999', mode: 'production' as const },
             ].map((account) => (
               <button
                 key={account.name}

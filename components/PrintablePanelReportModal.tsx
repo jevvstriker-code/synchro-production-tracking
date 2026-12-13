@@ -34,7 +34,7 @@ export function PrintablePanelReportModal({
     setIsLoading(true);
     try {
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      const url = `${origin}/track/${jobCard.job_card_no}`;
+      const url = `${origin}/track/${encodeURIComponent(jobCard.job_card_no)}`;
 
       const qr = await QRCode.toDataURL(url, {
         width: 180,
@@ -78,10 +78,15 @@ export function PrintablePanelReportModal({
   const handlePrint = () => {
     const originalTitle = document.title;
     document.title = printTitle;
-    window.print();
-    setTimeout(() => {
+    let restored = false;
+    const restoreTitle = () => {
+      if (restored) return;
+      restored = true;
       document.title = originalTitle;
-    }, 2500);
+    };
+    window.addEventListener('afterprint', restoreTitle, { once: true });
+    setTimeout(restoreTitle, 60000);
+    window.print();
   };
 
   return (
@@ -264,8 +269,8 @@ export function PrintablePanelReportModal({
               </span>
             </div>
 
-            <div className="border border-slate-300 rounded-xl overflow-x-auto bg-white">
-              <table className="w-full min-w-[640px] text-left border-collapse text-[10.5px]">
+            <div className="border border-slate-300 rounded-xl overflow-x-auto print:overflow-visible bg-white">
+              <table className="w-full min-w-[640px] print:min-w-0 text-left border-collapse text-[10.5px]">
                 <thead>
                   <tr className="bg-slate-100 text-slate-800 font-extrabold border-b-2 border-slate-300">
                     <th className="py-2 px-2 w-7 text-center">#</th>

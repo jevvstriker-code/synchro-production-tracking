@@ -24,6 +24,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({
@@ -36,6 +37,7 @@ export default function RootLayout({
       <head>
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <meta name="apple-mobile-web-app-title" content="Synchro Track" />
       </head>
       <body className="min-h-full flex flex-col antialiased text-slate-800 font-sans bg-[#f8fafc] selection:bg-blue-600 selection:text-white transition-colors duration-200">
         <PWARegister />

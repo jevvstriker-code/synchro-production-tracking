@@ -50,7 +50,13 @@ const TABLE_ICONS: Record<DatabaseTableName, React.ElementType> = {
   assembly_lines: Database,
   app_users: Users,
   rework_logs: AlertTriangle,
+  approval_requests: CheckCircle,
   audit_trail: ShieldCheck,
+  qc_users: Users,
+  qc_logs: FileText,
+  qc_records: ShieldCheck,
+  qc_reworks: AlertTriangle,
+  qc_weekly_objectives: Layers,
 };
 
 export function ImportExportModal({
@@ -69,7 +75,13 @@ export function ImportExportModal({
     job_cards: 0,
     stage_logs: 0,
     rework_logs: 0,
+    approval_requests: 0,
     audit_trail: 0,
+    qc_users: 0,
+    qc_logs: 0,
+    qc_records: 0,
+    qc_reworks: 0,
+    qc_weekly_objectives: 0,
   });
   const [isLoadingCounts, setIsLoadingCounts] = useState<boolean>(false);
 
@@ -337,10 +349,10 @@ export function ImportExportModal({
             <div className="space-y-6">
               
               {/* Quick 1-Click Backup Card */}
-              <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/80 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
+              <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
                 <div className="space-y-1">
                   <div className="flex items-center space-x-2">
-                    <span className="font-bold text-sm text-blue-950">One-Click Full Database Snapshot</span>
+                    <span className="font-bold text-sm text-slate-900">One-Click Full Database Snapshot</span>
                     <span className="bg-blue-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
                       Recommended
                     </span>
@@ -413,7 +425,7 @@ export function ImportExportModal({
                         onClick={() => toggleExportTable(table)}
                         className={`cursor-pointer border rounded-2xl p-3.5 transition flex items-start justify-between select-none ${
                           isSelected
-                            ? 'bg-blue-50/50 border-blue-300 shadow-sm'
+                            ? 'bg-blue-50 border-blue-300 shadow-sm'
                             : 'bg-white border-slate-200 opacity-60 hover:opacity-100 hover:border-slate-300'
                         }`}
                       >
@@ -516,7 +528,7 @@ export function ImportExportModal({
                     </h4>
                     <p className="text-xs text-slate-500 mt-1">
                       {selectedFile
-                        ? `${(selectedFile.size / 1024).toFixed(1)} KB â€¢ Click to change file`
+                        ? `${(selectedFile.size / 1024).toFixed(1)} KB • Click to change file`
                         : 'Supports full database backups or individual table JSON files (.json)'}
                     </p>
                   </div>
@@ -630,7 +642,7 @@ export function ImportExportModal({
                           <label
                             className={`border rounded-xl p-3 cursor-pointer transition flex flex-col justify-between ${
                               importMode === 'upsert'
-                                ? 'bg-blue-50 border-blue-400 text-blue-950 shadow-sm'
+                                ? 'bg-blue-50 border-blue-400 text-slate-900 shadow-sm'
                                 : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
                             }`}
                           >
@@ -640,20 +652,20 @@ export function ImportExportModal({
                                 name="importMode"
                                 value="upsert"
                                 checked={importMode === 'upsert'}
-                                onChange={() => setImportMode('upsert')}
+                                onChange={() => { setImportMode('upsert'); setConfirmReplace(false); }}
                                 className="text-blue-600 focus:ring-blue-500"
                               />
-                              <span className="font-bold">Merge & Upsert</span>
+                              <span className="font-bold">Merge &amp; Upsert</span>
                             </div>
                             <span className="text-[11px] text-slate-500 mt-1 pl-5">
-                              Updates existing IDs & inserts new ones. Safe and non-destructive.
+                              Updates existing IDs &amp; inserts new ones. Safe and non-destructive.
                             </span>
                           </label>
 
                           <label
                             className={`border rounded-xl p-3 cursor-pointer transition flex flex-col justify-between ${
                               importMode === 'append'
-                                ? 'bg-blue-50 border-blue-400 text-blue-950 shadow-sm'
+                                ? 'bg-blue-50 border-blue-400 text-slate-900 shadow-sm'
                                 : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
                             }`}
                           >
@@ -663,7 +675,7 @@ export function ImportExportModal({
                                 name="importMode"
                                 value="append"
                                 checked={importMode === 'append'}
-                                onChange={() => setImportMode('append')}
+                                onChange={() => { setImportMode('append'); setConfirmReplace(false); }}
                                 className="text-blue-600 focus:ring-blue-500"
                               />
                               <span className="font-bold">Append Only</span>
@@ -676,7 +688,7 @@ export function ImportExportModal({
                           <label
                             className={`border rounded-xl p-3 cursor-pointer transition flex flex-col justify-between ${
                               importMode === 'replace'
-                                ? 'bg-red-50 border-red-400 text-red-950 shadow-sm'
+                                ? 'bg-rose-50 border-rose-400 text-rose-700 shadow-sm'
                                 : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
                             }`}
                           >
@@ -686,19 +698,19 @@ export function ImportExportModal({
                                 name="importMode"
                                 value="replace"
                                 checked={importMode === 'replace'}
-                                onChange={() => setImportMode('replace')}
-                                className="text-red-600 focus:ring-red-500"
+                                onChange={() => { setImportMode('replace'); setConfirmReplace(false); }}
+                                className="text-rose-600 focus:ring-rose-500"
                               />
-                              <span className="font-bold text-red-700">Clean Replace</span>
+                              <span className="font-bold text-rose-700">Clean Replace</span>
                             </div>
-                            <span className="text-[11px] text-red-600 mt-1 pl-5">
+                            <span className="text-[11px] text-rose-600 mt-1 pl-5">
                               Erases existing records in selected tables before inserting.
                             </span>
                           </label>
                         </div>
 
                         {importMode === 'replace' && (
-                          <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-900 flex items-center space-x-2.5">
+                          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center space-x-2.5">
                             <input
                               type="checkbox"
                               id="confirmReplaceCheck"
@@ -775,8 +787,8 @@ export function ImportExportModal({
                 <div
                   className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${
                     importResult.success
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                      : 'bg-amber-50 border-amber-200 text-amber-950'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-amber-50 border-amber-200 text-amber-800'
                   }`}
                 >
                   <div className="flex items-center space-x-2.5">
@@ -803,7 +815,7 @@ export function ImportExportModal({
                     {Object.entries(importResult.tableResults).map(([tName, res]) => (
                       <div
                         key={tName}
-                        className="bg-white/80 p-2.5 rounded-xl border border-slate-200/60 flex items-center justify-between"
+                        className="bg-white p-2.5 rounded-xl border border-slate-200 flex items-center justify-between"
                       >
                         <span className="font-mono text-[11px] font-semibold text-slate-700">{tName}</span>
                         <span className="font-bold text-emerald-700">{res.imported} ok</span>

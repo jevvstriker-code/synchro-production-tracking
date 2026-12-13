@@ -6,6 +6,7 @@ import { stageLogService } from '@/services/stageLogService';
 import { auditService } from '@/services/auditService';
 import { approvalService } from '@/services/approvalService';
 import { useAuth } from '@/components/AuthContext';
+import { formatLocalDate, computeStageElapsedSeconds, formatSecondsHMS } from '@/lib/timeUtils';
 import {
   X,
   Play,
@@ -39,7 +40,7 @@ export function FastStageWizardModal({
   onRefresh,
   initialStageIndex = 0,
 }: FastStageWizardModalProps) {
-  const { currentUser, isAdmin, isFitter, isSupervisor, requiresApproval } = useAuth();
+  const { currentUser, isAdmin, isFitter, isSupervisor, requiresApproval, canUpdateStages } = useAuth();
   const [activeStepIndex, setActiveStepIndex] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [liveElapsed, setLiveElapsed] = useState<string>('00:00:00');
@@ -64,11 +65,11 @@ export function FastStageWizardModal({
   useEffect(() => {
     if (isOpen) {
       if (!hasInitializedStepRef.current && stages && stages.length > 0) {
-        if (initialStageIndex !== undefined && initialStageIndex >= 0 && initialStageIndex < stages.length) {
+        if (initialStageIndex !== undefined && initialStageIndex >= 0 && initialStageIndex < PRODUCTION_STAGES.length) {
           setActiveStepIndex(initialStageIndex);
         } else {
-          const firstIncomplete = stages.findIndex((s) => s.status !== 'completed');
-          setActiveStepIndex(firstIncomplete >= 0 ? firstIncomplete : 0);
+          const firstIncomplete = stages.find((s) => s.status !== 'completed');
+          setActiveStepIndex(firstIncomplete ? firstIncomplete.stage_index : 0);
         }
         hasInitializedStepRef.current = true;
       }
@@ -78,17 +79,18 @@ export function FastStageWizardModal({
     }
   }, [isOpen, initialStageIndex, stages]);
 
-  // Sync form inputs when step changes
-  const currentStage = stages[activeStepIndex];
+  // Sync form inputs cleanly by stage_index when step changes
+  const currentStage = stages.find((s) => s.stage_index === activeStepIndex) || stages[activeStepIndex];
   useEffect(() => {
     if (currentStage) {
-      setOperatorName((prev) => prev.trim() || currentStage.operator_name || currentUser?.full_name || '');
+      setOperatorName(currentStage.operator_name || currentUser?.full_name || '');
       setDelayReason(currentStage.delay_reason || 'None');
       setDelayNotes(currentStage.delay_notes || '');
 
-      setOverrideStartDate(currentStage.start_date || new Date().toISOString().substring(0, 10));
+      const todayLocal = formatLocalDate();
+      setOverrideStartDate(currentStage.start_date || todayLocal);
       setOverrideStartTime(currentStage.start_time ? currentStage.start_time.substring(0, 5) : '09:00');
-      setOverrideEndDate(currentStage.end_date || new Date().toISOString().substring(0, 10));
+      setOverrideEndDate(currentStage.end_date || todayLocal);
       setOverrideEndTime(currentStage.end_time ? currentStage.end_time.substring(0, 5) : '15:00');
       setOverrideHours(currentStage.duration_hours ? String(currentStage.duration_hours) : '2.0');
       setOverrideReason('');
@@ -96,24 +98,12 @@ export function FastStageWizardModal({
     }
   }, [activeStepIndex, currentStage, currentUser]);
 
-  // Live stopwatch counter effect
+  // Live stopwatch counter effect (respects pause/resume cleanly)
   useEffect(() => {
     let interval: any = null;
-    if (currentStage && currentStage.status === 'in_progress') {
+    if (currentStage && (currentStage.status === 'in_progress' || currentStage.status === 'delayed')) {
       const updateTimer = () => {
-        let total = currentStage.accumulated_seconds || 0;
-        if (!currentStage.is_timer_paused && currentStage.last_resumed_at) {
-          const running = Math.max(0, Math.floor((Date.now() - new Date(currentStage.last_resumed_at).getTime()) / 1000));
-          total += running;
-        } else if (!currentStage.is_timer_paused && currentStage.started_at && !currentStage.accumulated_seconds) {
-          total = Math.max(0, Math.floor((Date.now() - new Date(currentStage.started_at).getTime()) / 1000));
-        }
-        const hrs = Math.floor(total / 3600);
-        const mins = Math.floor((total % 3600) / 60);
-        const secs = total % 60;
-        setLiveElapsed(
-          `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-        );
+        setLiveElapsed(formatSecondsHMS(computeStageElapsedSeconds(currentStage)));
       };
       updateTimer();
       if (!currentStage.is_timer_paused) {
@@ -129,7 +119,8 @@ export function FastStageWizardModal({
 
   if (!isOpen || !jobCard || !currentStage) return null;
 
-  const prevStage = activeStepIndex > 0 ? stages[activeStepIndex - 1] : null;
+  const isDispatchedPanel = jobCard.status === 'dispatched';
+  const prevStage = activeStepIndex > 0 ? stages.find((s) => s.stage_index === activeStepIndex - 1) || stages[activeStepIndex - 1] : null;
   const isPreviousStageCompleted = activeStepIndex === 0 || prevStage?.status === 'completed';
 
   // Handler: Pause Stage Working Timer
@@ -190,6 +181,14 @@ export function FastStageWizardModal({
       setStatusMessage({ text: 'Stage record is initializing. Please try again in a moment.', type: 'error' });
       return;
     }
+    if (isDispatchedPanel) {
+      setStatusMessage({ text: 'Panel has already been Dispatched. Stage actions are locked.', type: 'error' });
+      return;
+    }
+    if (!canUpdateStages) {
+      setStatusMessage({ text: 'Your account does not have permission to update production stages.', type: 'error' });
+      return;
+    }
     if (!isPreviousStageCompleted) {
       setStatusMessage({
         text: `⚠️ Sequential Stage Rule: Stage ${activeStepIndex} (${prevStage?.stage_name}) must be completed before starting this stage.`,
@@ -216,7 +215,7 @@ export function FastStageWizardModal({
         action: `Started Stage: ${currentStage.stage_name}`,
         actor_name: currentUser?.full_name || operatorName.trim(),
         actor_role: currentUser?.role || 'fitter',
-        details: `Operator: ${operatorName.trim()} | Line: ${jobCard.assemblyLine}`,
+        details: `Operator: ${operatorName.trim()} | Line: ${jobCard.assemblyLine || jobCard.assembly_line}`,
       });
 
       setStatusMessage({ text: `Stage "${currentStage.stage_name}" started! Live timer active.`, type: 'success' });
@@ -235,6 +234,14 @@ export function FastStageWizardModal({
       setStatusMessage({ text: 'Stage record is initializing. Please try again in a moment.', type: 'error' });
       return;
     }
+    if (isDispatchedPanel) {
+      setStatusMessage({ text: 'Panel has already been Dispatched. Stage edits are locked (Admin Override only).', type: 'error' });
+      return;
+    }
+    if (!canUpdateStages) {
+      setStatusMessage({ text: 'Your account does not have permission to update production stages.', type: 'error' });
+      return;
+    }
     if (!isPreviousStageCompleted) {
       setStatusMessage({
         text: `⚠️ Sequential Stage Rule: Stage ${activeStepIndex} (${prevStage?.stage_name}) must be completed before finishing this stage.`,
@@ -247,8 +254,7 @@ export function FastStageWizardModal({
       return;
     }
 
-    // Both Fitters and Supervisors can update and complete panel stages directly without approval!
-    const needsApproval = !isAdmin && !isSupervisor && !isFitter && requiresApproval();
+    const needsApproval = !isAdmin && requiresApproval();
     if (needsApproval) {
       setIsSubmitting(true);
       setStatusMessage(null);
@@ -268,7 +274,7 @@ export function FastStageWizardModal({
             operatorName: operatorName.trim(),
             delayReason,
             delayNotes,
-            endDate: new Date().toISOString().substring(0, 10),
+            endDate: formatLocalDate(),
             endTime: new Date().toTimeString().substring(0, 8),
             jobCardId: jobCard.id,
           },
@@ -387,7 +393,7 @@ export function FastStageWizardModal({
                 {jobCard.job_card_no}
               </span>
               <span className="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-medium">
-                {jobCard.assemblyLine}
+                {jobCard.assemblyLine || jobCard.assembly_line}
               </span>
             </div>
             <h3 className="text-base sm:text-lg font-bold text-slate-900 mt-1 leading-tight">
@@ -423,7 +429,7 @@ export function FastStageWizardModal({
         {/* Process Stepper Navigation Tabs (Mobile Touch Friendly) */}
         <div className="flex items-center justify-between bg-slate-100 p-2 rounded-xl text-xs overflow-x-auto space-x-1.5 scrollbar-none">
           {PRODUCTION_STAGES.map((s, idx) => {
-            const st = stages[idx];
+            const st = stages.find((item) => item.stage_index === idx) || stages[idx];
             const isDone = st?.status === 'completed';
             const isCurrent = idx === activeStepIndex;
             const isRunning = st?.status === 'in_progress';
@@ -740,7 +746,16 @@ export function FastStageWizardModal({
 
           {/* Primary Action Button (Start, Pause/Resume, or Complete & Next) */}
           <div className="flex flex-wrap items-center space-x-2 w-full sm:w-auto justify-end gap-2">
-            {currentStage.status === 'pending' ? (
+            {isDispatchedPanel ? (
+              <span className="text-xs text-indigo-700 font-bold bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-200 flex items-center space-x-1">
+                <Check className="w-3.5 h-3.5 stroke-[3]" />
+                <span>Panel Dispatched (Locked)</span>
+              </span>
+            ) : !canUpdateStages ? (
+              <span className="text-xs text-slate-500 font-semibold bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
+                Read-Only Permission
+              </span>
+            ) : currentStage.status === 'pending' ? (
               <button
                 type="button"
                 disabled={isSubmitting || !isPreviousStageCompleted}
@@ -750,7 +765,7 @@ export function FastStageWizardModal({
                 <Play className="w-4 h-4 fill-white" />
                 <span>▶ Start Stage (Auto Clock)</span>
               </button>
-            ) : currentStage.status === 'in_progress' ? (
+            ) : currentStage.status === 'in_progress' || currentStage.status === 'delayed' ? (
               <div className="flex items-center space-x-2 w-full sm:w-auto">
                 {currentStage.is_timer_paused ? (
                   <button
@@ -785,7 +800,7 @@ export function FastStageWizardModal({
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
                     {activeStepIndex === PRODUCTION_STAGES.length - 1
-                      ? '✓ Finish & Dispatch'
+                      ? '✓ Finish & Send to FG Line'
                       : '✓ Complete & Next ➔'}
                   </span>
                 </button>

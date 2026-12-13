@@ -25,6 +25,7 @@ import {
   Sun,
   Moon,
   LayoutGrid,
+  ShieldCheck,
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -62,6 +63,7 @@ export function Navbar({
     { id: 'rework-register', label: 'QC Alerts & Rework', icon: AlertTriangle, alertBadge: qcAlertCount },
     { id: 'reports', label: 'Reports', icon: FileText },
     { id: 'team-performance', label: 'Team Performance', icon: Users },
+    { id: 'audit-trail', label: 'Audit Trail', icon: ShieldCheck },
     { id: 'admin-portal', label: isDeveloper ? 'Dev & Admin' : 'Admin Portal', icon: Settings },
   ];
 

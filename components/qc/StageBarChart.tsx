@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip } from 'chart.js';
+import { useTheme } from '@/components/ThemeContext';
 
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip);
 
@@ -11,6 +12,7 @@ interface StageBarChartProps {
 }
 
 export function StageBarChart({ data, onSelectStage }: StageBarChartProps) {
+  const { isDark } = useTheme();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartInstance = useRef<Chart | null>(null);
   const onSelectStageRef = useRef(onSelectStage);
@@ -30,28 +32,21 @@ export function StageBarChart({ data, onSelectStage }: StageBarChartProps) {
       l.includes('(Acc)') ? '#10b981' : l.includes('(Rej/Rew)') ? '#f43f5e' : '#2563eb'
     );
 
-    // If chart already exists, update data quietly with ZERO animation to prevent twitching/bouncing
     if (chartInstance.current) {
-      const currentLabels = chartInstance.current.data.labels || [];
-      const currentValues = (chartInstance.current.data.datasets[0]?.data as number[]) || [];
-
-      const isUnchanged =
-        currentLabels.length === resolvedLabels.length &&
-        resolvedLabels.every((l, i) => l === currentLabels[i]) &&
-        resolvedValues.every((v, i) => v === currentValues[i]);
-
-      if (isUnchanged) return;
-
       chartInstance.current.data.labels = resolvedLabels;
       if (chartInstance.current.data.datasets[0]) {
         chartInstance.current.data.datasets[0].data = resolvedValues;
         chartInstance.current.data.datasets[0].backgroundColor = backgroundColors;
       }
-      chartInstance.current.update('none'); // Silent update without animation
+      const xScale = chartInstance.current.options.scales?.x as any;
+      const yScale = chartInstance.current.options.scales?.y as any;
+      if (xScale?.ticks) xScale.ticks.color = isDark ? '#cbd5e1' : '#64748b';
+      if (yScale?.ticks) yScale.ticks.color = isDark ? '#cbd5e1' : '#64748b';
+      if (yScale?.grid) yScale.grid.color = isDark ? 'rgba(255,255,255,0.08)' : '#f1f5f9';
+      chartInstance.current.update('none');
       return;
     }
 
-    // Initial chart creation with animations disabled to prevent periodic bar growth on sync
     chartInstance.current = new Chart(ctx, {
       type: 'bar',
       data: {
@@ -68,7 +63,7 @@ export function StageBarChart({ data, onSelectStage }: StageBarChartProps) {
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        animation: false, // Prevents annoying re-render bar growth during auto-sync
+        animation: false,
         plugins: {
           legend: { display: false },
           tooltip: {
@@ -83,19 +78,21 @@ export function StageBarChart({ data, onSelectStage }: StageBarChartProps) {
         scales: {
           x: {
             grid: { display: false },
-            ticks: { color: '#64748b', font: { size: 10 } },
+            ticks: { color: isDark ? '#cbd5e1' : '#64748b', font: { size: 10 } },
           },
           y: {
             beginAtZero: true,
-            ticks: { color: '#64748b', stepSize: 1 },
-            grid: { color: '#f1f5f9' },
+            ticks: { color: isDark ? '#cbd5e1' : '#64748b', stepSize: 1 },
+            grid: { color: isDark ? 'rgba(255,255,255,0.08)' : '#f1f5f9' },
           },
         },
-        onClick: (evt, activeEls) => {
+        onClick: (_evt, activeEls, chart) => {
           if (activeEls.length > 0) {
             const index = activeEls[0].index;
-            const stageLabel = labels[index];
-            if (stageLabel && onSelectStageRef.current) onSelectStageRef.current(stageLabel);
+            const stageLabel = String(chart?.data?.labels?.[index] || '');
+            if (stageLabel && stageLabel !== 'No Data' && onSelectStageRef.current) {
+              onSelectStageRef.current(stageLabel);
+            }
           }
         },
       },
@@ -107,7 +104,7 @@ export function StageBarChart({ data, onSelectStage }: StageBarChartProps) {
         chartInstance.current = null;
       }
     };
-  }, [data]);
+  }, [data, isDark]);
 
   return (
     <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-sm flex flex-col h-full">

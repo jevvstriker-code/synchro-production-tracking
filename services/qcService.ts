@@ -269,7 +269,14 @@ export const qcService = {
 
   async toggleReworkVerification(id: string, currentStatus: VerificationStatus): Promise<VerificationStatus> {
     const newStatus: VerificationStatus = currentStatus === 'OK' ? 'Pending' : 'OK';
-    await this.updateRework(id, { verification_status: newStatus });
+    if (newStatus === 'OK') {
+      await this.approveProductionCorrectionInQC(id);
+    } else {
+      await this.updateRework(id, {
+        verification_status: 'Pending',
+        floor_status: 'qc_alert',
+      });
+    }
     return newStatus;
   },
 
@@ -346,6 +353,9 @@ export const qcService = {
             corrective_action: reworkDraft?.corrective_action ?? '',
             verification_status: 'Pending',
             floor_status: 'qc_alert',
+            floor_fixed_by: null,
+            floor_fixed_at: null,
+            floor_notes: null,
             updated_at: nowIso,
           })
           .eq('id', existingRework[0].id);
@@ -390,6 +400,8 @@ export const qcService = {
       .from('reworks')
       .select('*')
       .in('floor_status', ['qc_alert', 'sent_to_qc'])
+      .not('job_card_no', 'is', null)
+      .neq('job_card_no', '')
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -461,14 +473,59 @@ export const qcService = {
         .limit(1);
 
       if (!remainingPending || remainingPending.length === 0) {
+        const { data: qcRec } = await supabaseQC
+          .from('qc_records')
+          .select('checklist_data')
+          .eq('id', targetQcId)
+          .maybeSingle();
+
+        let patchedChecklist = qcRec?.checklist_data || null;
+        if (patchedChecklist && Array.isArray(patchedChecklist.items)) {
+          patchedChecklist = {
+            ...patchedChecklist,
+            items: patchedChecklist.items.map((it: any) =>
+              it.status === 'Not OK'
+                ? {
+                    ...it,
+                    status: 'OK',
+                    reworkSign: verifiedBy || 'QC Approved',
+                    observation: it.observation
+                      ? `${it.observation} (Verified Fixed)`
+                      : 'Verified Fixed',
+                  }
+                : it
+            ),
+          };
+        }
+
         await supabaseQC
           .from('qc_records')
-          .update({ status: 'Accepted' })
+          .update({
+            status: 'Accepted',
+            checklist_data: patchedChecklist,
+          })
           .eq('id', targetQcId);
       }
     }
 
     return true;
+  },
+
+  async resolvePanelQCAlertsAfterAcceptance(jobCardNo: string, verifiedBy?: string): Promise<void> {
+    if (!jobCardNo) return;
+    const nowIso = new Date().toISOString();
+    await supabaseQC
+      .from('reworks')
+      .update({
+        floor_status: 'qc_approved',
+        verification_status: 'OK',
+        corrective_action: verifiedBy
+          ? `Re-inspected & Accepted in Final QC (${verifiedBy})`
+          : 'Re-inspected & Accepted in Final QC',
+        updated_at: nowIso,
+      })
+      .eq('job_card_no', jobCardNo)
+      .in('floor_status', ['qc_alert', 'sent_to_qc']);
   },
 
   async getAllRegisters(period: string = 'all', startDate?: string, endDate?: string) {

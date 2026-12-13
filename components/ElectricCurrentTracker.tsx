@@ -5,6 +5,7 @@ import { JobCard, StageLog, PRODUCTION_STAGES } from '@/types';
 import { ReworkRecord } from '@/types/qc';
 import { jobCardService } from '@/services/jobCardService';
 import { useAuth } from '@/components/AuthContext';
+import { computeStageElapsedSeconds, formatSecondsHMS } from '@/lib/timeUtils';
 import {
   Zap,
   CheckCircle2,
@@ -72,24 +73,21 @@ export function ElectricCurrentTracker({
   const isCompleted = jobCard.status === 'completed' || jobCard.status === 'dispatched';
   const isDelayed = jobCard.status === 'delayed';
 
-  // Live stopwatch for active in-progress stage
+  // Live stopwatch for active in-progress stage (respects pause/resume)
+  const runningStage = stages.find((s) => s.status === 'in_progress');
+  const isTimerPaused = !!runningStage?.is_timer_paused;
+
   useEffect(() => {
     let interval: any = null;
-    const runningStage = stages.find((s) => s.status === 'in_progress');
 
-    if (runningStage && runningStage.started_at && !isCompleted) {
+    if (runningStage && !isCompleted) {
       const updateTimer = () => {
-        const start = new Date(runningStage.started_at!).getTime();
-        const diffSecs = Math.max(0, Math.floor((Date.now() - start) / 1000));
-        const hrs = Math.floor(diffSecs / 3600);
-        const mins = Math.floor((diffSecs % 3600) / 60);
-        const secs = diffSecs % 60;
-        setLiveElapsed(
-          `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-        );
+        setLiveElapsed(formatSecondsHMS(computeStageElapsedSeconds(runningStage)));
       };
       updateTimer();
-      interval = setInterval(updateTimer, 1000);
+      if (!runningStage.is_timer_paused) {
+        interval = setInterval(updateTimer, 1000);
+      }
     } else {
       setLiveElapsed('00:00:00');
     }
@@ -97,7 +95,7 @@ export function ElectricCurrentTracker({
     return () => {
       if (interval) clearInterval(interval);
     };
-  }, [stages, isCompleted]);
+  }, [runningStage, isCompleted]);
 
   // Calculate power percentage (0% to 100%)
   const powerPercentage = isCompleted
@@ -184,9 +182,15 @@ export function ElectricCurrentTracker({
                   : `Stage ${currentStageIdx + 1}: ${jobCard.current_stage}`}
               </span>
               {!isCompleted && liveElapsed !== '00:00:00' && (
-                <span className="text-xs font-mono font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 flex items-center space-x-1">
-                  <Clock className="w-3 h-3 text-blue-600 animate-spin" />
-                  <span>{liveElapsed}</span>
+                <span
+                  className={`text-xs font-mono font-medium px-2 py-0.5 rounded border flex items-center space-x-1 ${
+                    isTimerPaused
+                      ? 'text-amber-700 bg-amber-50 border-amber-200'
+                      : 'text-blue-700 bg-blue-50 border-blue-200'
+                  }`}
+                >
+                  <Clock className={`w-3 h-3 ${isTimerPaused ? 'text-amber-600' : 'text-blue-600 animate-spin'}`} />
+                  <span>{isTimerPaused ? `PAUSED ${liveElapsed}` : liveElapsed}</span>
                 </span>
               )}
             </h4>
