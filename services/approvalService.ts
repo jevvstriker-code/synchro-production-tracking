@@ -121,16 +121,24 @@ export const approvalService = {
 
       if (stageErr) throw stageErr;
 
-      // Advance job card if completed
+      // Advance job card if completed (preserve active timers on other stages, move to FG Line when all 11 complete)
       if (status === 'completed' && jobCardId) {
-        const nextIdx = Number(stageIndex) + 1;
-        const isDispatched = nextIdx >= 11;
+        const { data: allStages } = await supabase
+          .from('stage_logs')
+          .select('stage_index, stage_name, status')
+          .eq('job_card_id', jobCardId)
+          .order('stage_index', { ascending: true });
+
+        const nextIncomplete = (allStages || []).find((s: any) => s.status !== 'completed');
+        const isAllComplete = !nextIncomplete;
+
         await supabase
           .from('job_cards')
           .update({
-            current_stage_idx: Math.min(nextIdx, 10),
-            status: isDispatched ? 'dispatched' : 'in_progress',
-            production_end_date: isDispatched ? new Date().toISOString().substring(0, 10) : null,
+            current_stage: isAllComplete ? 'FG Line (Ready for Dispatch)' : nextIncomplete.stage_name,
+            current_stage_idx: isAllComplete ? 10 : nextIncomplete.stage_index,
+            status: isAllComplete ? 'completed' : 'in_progress',
+            production_end_date: isAllComplete ? new Date().toISOString().substring(0, 10) : null,
             updated_at: new Date().toISOString(),
           })
           .eq('id', jobCardId);

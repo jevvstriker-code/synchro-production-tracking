@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { JobCard, StageLog, PRODUCTION_STAGES } from '@/types';
+import { ReworkRecord } from '@/types/qc';
 import { jobCardService } from '@/services/jobCardService';
 import { useAuth } from '@/components/AuthContext';
 import {
@@ -22,6 +23,8 @@ interface ElectricCurrentTrackerProps {
   onOpenWizard: (jcNo: string) => void;
   onOpenReport?: (card: JobCard) => void;
   onRefresh?: () => void;
+  activeQCAlert?: ReworkRecord | null;
+  onResolveQCAlert?: (rw: ReworkRecord) => void;
 }
 
 export function ElectricCurrentTracker({
@@ -29,6 +32,8 @@ export function ElectricCurrentTracker({
   onOpenWizard,
   onOpenReport,
   onRefresh,
+  activeQCAlert,
+  onResolveQCAlert,
 }: ElectricCurrentTrackerProps) {
   const { isLoggedIn, isFitter, isSupervisor, isAdmin } = useAuth();
   const [stages, setStages] = useState<StageLog[]>([]);
@@ -117,7 +122,7 @@ export function ElectricCurrentTracker({
     'Testing',
     'Packing',
     'Confirm',
-    'Dispatch',
+    'FG Line',
   ];
 
   const selectedStageData =
@@ -171,7 +176,13 @@ export function ElectricCurrentTracker({
             </div>
 
             <h4 className="text-sm font-bold text-slate-900 flex items-center space-x-2 mt-0.5">
-              <span>{isCompleted ? 'Panel Dispatched & Energized' : `Stage ${currentStageIdx + 1}: ${jobCard.current_stage}`}</span>
+              <span>
+                {jobCard.status === 'dispatched'
+                  ? 'Panel Dispatched & Energized'
+                  : isCompleted
+                  ? 'FG Line • Ready for Dispatch'
+                  : `Stage ${currentStageIdx + 1}: ${jobCard.current_stage}`}
+              </span>
               {!isCompleted && liveElapsed !== '00:00:00' && (
                 <span className="text-xs font-mono font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 flex items-center space-x-1">
                   <Clock className="w-3 h-3 text-blue-600 animate-spin" />
@@ -203,6 +214,57 @@ export function ElectricCurrentTracker({
           </button>
         </div>
       </div>
+
+      {/* QC Revert / Rework Notification Banner on Production Panel Card */}
+      {activeQCAlert && (
+        <div
+          className={`rounded-xl p-3 border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
+            activeQCAlert.floor_status === 'sent_to_qc'
+              ? 'bg-indigo-50 border-indigo-200 text-indigo-900'
+              : 'bg-rose-50 border-rose-300 text-rose-900'
+          }`}
+        >
+          <div className="flex items-start space-x-2.5">
+            <AlertTriangle
+              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                activeQCAlert.floor_status === 'sent_to_qc'
+                  ? 'text-indigo-600'
+                  : 'text-rose-600 animate-pulse'
+              }`}
+            />
+            <div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-extrabold uppercase tracking-wider text-[10px]">
+                  {activeQCAlert.floor_status === 'sent_to_qc'
+                    ? 'Sent Back to QC — Awaiting QC Verification'
+                    : `QC ${activeQCAlert.defect_type} Alert (${activeQCAlert.stage})`}
+                </span>
+                {activeQCAlert.floor_fixed_by && (
+                  <span className="text-[10px] font-semibold bg-white/80 px-2 py-0.5 rounded-full border border-indigo-200">
+                    Fixed by {activeQCAlert.floor_fixed_by}
+                  </span>
+                )}
+              </div>
+              <p className="font-bold mt-0.5">{activeQCAlert.reason}</p>
+              {activeQCAlert.action_taken && (
+                <p className="text-[11px] opacity-90 mt-0.5">
+                  Correction: {activeQCAlert.action_taken}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {activeQCAlert.floor_status !== 'sent_to_qc' && onResolveQCAlert && isLoggedIn && (
+            <button
+              type="button"
+              onClick={() => onResolveQCAlert(activeQCAlert)}
+              className="shrink-0 bg-rose-600 hover:bg-rose-700 text-white font-bold px-3 py-1.5 rounded-xl text-[11px] shadow-xs transition"
+            >
+              Fix &amp; Send Back to QC →
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 2. Electricity Busbar Conduit Rail (Scrollable on small mobile) */}
       <div className="overflow-x-auto scrollbar-none pb-2 pt-4 px-1">

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Image from 'next/image';
 import { useAuth } from '@/components/AuthContext';
+import { useTheme } from '@/components/ThemeContext';
 import {
   User,
   Lock,
@@ -19,7 +20,9 @@ import {
   Layers,
   Sparkles,
   HelpCircle,
-  X
+  X,
+  Sun,
+  Moon
 } from 'lucide-react';
 
 interface OperationsPortalGatewayProps {
@@ -30,6 +33,7 @@ interface OperationsPortalGatewayProps {
 
 export function OperationsPortalGateway({ onSuccess, closable = false, onClose }: OperationsPortalGatewayProps) {
   const { loginWithPin, loginWithCredentials, isLoading, authError } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const [selectedApp, setSelectedApp] = useState<'production' | 'qc'>('production');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -119,16 +123,28 @@ export function OperationsPortalGateway({ onSuccess, closable = false, onClose }
         <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-sky-100/60 rounded-full blur-3xl" />
       </div>
 
-      {/* Close button if rendered as a modal overlay for authenticated users */}
-      {closable && onClose && (
+      {/* Theme Toggle & Close Button */}
+      <div className="absolute top-4 right-4 flex items-center space-x-2 z-20">
         <button
-          onClick={onClose}
-          className="absolute top-5 right-5 p-2 rounded-full bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-800 shadow-md border border-slate-200 transition z-20"
-          title="Close Gateway"
+          type="button"
+          onClick={toggleTheme}
+          className="px-3 py-2 rounded-full ios-glass-card text-xs font-bold flex items-center space-x-1.5 transition hover:scale-105"
+          title="Switch Master Light / Dark Theme"
         >
-          <X className="w-5 h-5" />
+          {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
+          <span className="hidden sm:inline text-slate-800">{isDark ? 'Light' : 'Dark'}</span>
         </button>
-      )}
+
+        {closable && onClose && (
+          <button
+            onClick={onClose}
+            className="p-2 rounded-full bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-800 shadow-md border border-slate-200 transition"
+            title="Close Gateway"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        )}
+      </div>
 
       {/* Main Container - Scaled for Laptop (Landscape), Tablet & Phone (Portrait) */}
       <div className="relative w-full max-w-md sm:max-w-lg mx-auto flex flex-col items-center space-y-5 sm:space-y-6 z-10 my-auto py-4">

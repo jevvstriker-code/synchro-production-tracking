@@ -151,7 +151,7 @@ export const PRODUCTION_STAGES: ProductionStageDef[] = [
   { name: "Testing", description: "Dielectric HV test, insulation resistance, secondary injection", standardDurationHrs: 3 },
   { name: "Packing", description: "Polythene wrapping, edge cushioning & wooden crating", standardDurationHrs: 2 },
   { name: "Customer Confirmation for Dispatch", description: "Pre-dispatch inspection report & customer clearance approval", standardDurationHrs: 1 },
-  { name: "Dispatch", description: "Gate pass generation, vehicle loading & handover", standardDurationHrs: 1 }
+  { name: "Send to FG Line", description: "Final handover to Finished Goods (FG) Line for dispatch readiness", standardDurationHrs: 1 }
 ];
 
 export const DELAY_REASONS = [

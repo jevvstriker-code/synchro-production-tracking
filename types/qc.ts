@@ -76,6 +76,10 @@ export interface ReworkRecord {
   action_taken: string;
   corrective_action: string;
   verification_status: VerificationStatus;
+  floor_status?: 'qc_alert' | 'sent_to_qc' | 'qc_approved';
+  floor_fixed_by?: string | null;
+  floor_fixed_at?: string | null;
+  floor_notes?: string | null;
   created_at?: string;
   updated_at?: string;
 }

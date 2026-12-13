@@ -216,6 +216,10 @@ export const qcService = {
           action_taken: rw.action_taken || '',
           corrective_action: rw.corrective_action || '',
           verification_status: validVerif,
+          floor_status: rw.floor_status || (validVerif === 'OK' ? 'qc_approved' : 'qc_alert'),
+          floor_fixed_by: rw.floor_fixed_by || null,
+          floor_fixed_at: rw.floor_fixed_at || null,
+          floor_notes: rw.floor_notes || null,
         };
       });
 
@@ -271,8 +275,19 @@ export const qcService = {
 
   async updateQCRecordAfterCorrection(
     recordId: string,
-    updates: Partial<QCRecord>
+    updates: Partial<QCRecord>,
+    reworkDraft?: {
+      defect_type?: DefectType;
+      stage?: string;
+      reason?: string;
+      root_cause?: string;
+      action_taken?: string;
+      corrective_action?: string;
+      log_id?: string;
+      issue_date?: string;
+    }
   ): Promise<boolean> {
+    const nowIso = new Date().toISOString();
     const { error } = await supabaseQC
       .from('qc_records')
       .update({
@@ -295,15 +310,162 @@ export const qcService = {
 
     if (error) throw error;
 
-    // If the record is now Accepted, automatically mark any linked rework rows as Verified OK
+    // Keep reworks table strictly in sync with edited QC Verdict & defect details
     if (updates.status === 'Accepted') {
       await supabaseQC
         .from('reworks')
         .update({
           verification_status: 'OK',
-          updated_at: new Date().toISOString(),
+          floor_status: 'qc_approved',
+          updated_at: nowIso,
         })
         .eq('qc_record_id', recordId);
+    } else if (updates.status === 'Rework' || updates.status === 'Rejected') {
+      const defectType: DefectType =
+        reworkDraft?.defect_type || (updates.status === 'Rejected' ? 'Rejected' : 'Rework');
+
+      const { data: existingRework } = await supabaseQC
+        .from('reworks')
+        .select('id')
+        .eq('qc_record_id', recordId)
+        .limit(1);
+
+      if (existingRework && existingRework.length > 0) {
+        await supabaseQC
+          .from('reworks')
+          .update({
+            job_card_no: updates.job_card_no || updates.serial_no || '',
+            item_name: updates.item_name || 'Panel Defect',
+            team_vendor: updates.team_vendor || '',
+            stage: reworkDraft?.stage || updates.stage || 'Final QC',
+            defect_type: defectType,
+            qty: Math.max(1, Number(updates.qty) || 1),
+            reason: reworkDraft?.reason || updates.remarks || 'Defect updated in QC record',
+            root_cause: reworkDraft?.root_cause ?? '',
+            action_taken: reworkDraft?.action_taken ?? '',
+            corrective_action: reworkDraft?.corrective_action ?? '',
+            verification_status: 'Pending',
+            floor_status: 'qc_alert',
+            updated_at: nowIso,
+          })
+          .eq('id', existingRework[0].id);
+      } else {
+        let logId = reworkDraft?.log_id || '';
+        if (!logId) {
+          const { data: recRow } = await supabaseQC
+            .from('qc_records')
+            .select('log_id')
+            .eq('id', recordId)
+            .maybeSingle();
+          logId = recRow?.log_id || '';
+        }
+        if (logId) {
+          await supabaseQC.from('reworks').insert({
+            id: `rw-${generateId()}`,
+            log_id: logId,
+            qc_record_id: recordId,
+            job_card_no: updates.job_card_no || updates.serial_no || '',
+            issue_date: reworkDraft?.issue_date || nowIso.slice(0, 10),
+            item_name: updates.item_name || 'Panel Defect',
+            team_vendor: updates.team_vendor || '',
+            stage: reworkDraft?.stage || updates.stage || 'Final QC',
+            defect_type: defectType,
+            qty: Math.max(1, Number(updates.qty) || 1),
+            reason: reworkDraft?.reason || updates.remarks || 'Defect logged via QC record correction',
+            root_cause: reworkDraft?.root_cause || '',
+            action_taken: reworkDraft?.action_taken || '',
+            corrective_action: reworkDraft?.corrective_action || '',
+            verification_status: 'Pending',
+            floor_status: 'qc_alert',
+          });
+        }
+      }
+    }
+
+    return true;
+  },
+
+  async getActiveProductionQCAlerts(): Promise<ReworkRecord[]> {
+    const { data, error } = await supabaseQC
+      .from('reworks')
+      .select('*')
+      .in('floor_status', ['qc_alert', 'sent_to_qc'])
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('Error fetching production QC alerts:', error);
+      return [];
+    }
+    return (data || []) as ReworkRecord[];
+  },
+
+  async markProductionCorrectedAndSendToQC(
+    reworkId: string,
+    params: { fixedBy: string; actionTaken: string; notes?: string }
+  ): Promise<boolean> {
+    const nowIso = new Date().toISOString();
+    const { error } = await supabaseQC
+      .from('reworks')
+      .update({
+        floor_status: 'sent_to_qc',
+        floor_fixed_by: params.fixedBy,
+        floor_fixed_at: nowIso,
+        floor_notes: params.notes || '',
+        action_taken: params.actionTaken,
+        updated_at: nowIso,
+      })
+      .eq('id', reworkId);
+
+    if (error) throw error;
+    return true;
+  },
+
+  async approveProductionCorrectionInQC(
+    reworkId: string,
+    qcRecordId?: string | null,
+    verifiedBy?: string
+  ): Promise<boolean> {
+    const nowIso = new Date().toISOString();
+    const { data: rwRow } = await supabaseQC
+      .from('reworks')
+      .select('qc_record_id, corrective_action')
+      .eq('id', reworkId)
+      .maybeSingle();
+
+    const correctiveNote =
+      rwRow?.corrective_action && rwRow.corrective_action.trim()
+        ? rwRow.corrective_action
+        : verifiedBy
+          ? `QC Approved & Verified after production rework (${verifiedBy})`
+          : 'QC Approved & Verified after production rework';
+
+    const { error } = await supabaseQC
+      .from('reworks')
+      .update({
+        floor_status: 'qc_approved',
+        verification_status: 'OK',
+        corrective_action: correctiveNote,
+        updated_at: nowIso,
+      })
+      .eq('id', reworkId);
+
+    if (error) throw error;
+
+    const targetQcId = qcRecordId || rwRow?.qc_record_id;
+    if (targetQcId) {
+      const { data: remainingPending } = await supabaseQC
+        .from('reworks')
+        .select('id')
+        .eq('qc_record_id', targetQcId)
+        .neq('verification_status', 'OK')
+        .limit(1);
+
+      if (!remainingPending || remainingPending.length === 0) {
+        await supabaseQC
+          .from('qc_records')
+          .update({ status: 'Accepted' })
+          .eq('id', targetQcId);
+      }
     }
 
     return true;

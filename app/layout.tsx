@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { AuthProvider } from '@/components/AuthContext';
+import { ThemeProvider } from '@/components/ThemeContext';
 import { PWARegister } from '@/components/PWARegister';
 
 export const metadata: Metadata = {
@@ -36,9 +37,11 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
       </head>
-      <body className="min-h-full flex flex-col antialiased text-slate-800 font-sans bg-[#f8fafc] selection:bg-blue-600 selection:text-white">
+      <body className="min-h-full flex flex-col antialiased text-slate-800 font-sans bg-[#f8fafc] selection:bg-blue-600 selection:text-white transition-colors duration-200">
         <PWARegister />
-        <AuthProvider>{children}</AuthProvider>
+        <ThemeProvider>
+          <AuthProvider>{children}</AuthProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

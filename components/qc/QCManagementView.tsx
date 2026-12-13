@@ -40,8 +40,12 @@ import {
 } from 'lucide-react';
 
 export function QCManagementView() {
-  const { currentUser, isAdmin, isDeveloper, isQCInspector } = useAuth();
+  const { currentUser, isAdmin, isDeveloper, isQCInspector, canView } = useAuth();
   const [activeTab, setActiveTab] = useState<'dashboard' | 'qc-ready' | 'shop-floor' | 'registers' | 'reports'>('dashboard');
+  const canDash = isAdmin || canView('qc-dashboard');
+  const canShop = isAdmin || canView('qc-shop-floor');
+  const canReg = isAdmin || canView('qc-registers');
+  const canRep = isAdmin || canView('qc-reports');
 
   // Filter Period States
   const [period, setPeriod] = useState<string>('30d');
@@ -135,6 +139,21 @@ export function QCManagementView() {
     }
   }, [currentUser, employeeName]);
 
+  // Enforce granular QC tab permissions from Admin Portal
+  useEffect(() => {
+    const allowed =
+      (activeTab === 'dashboard' && canDash) ||
+      ((activeTab === 'qc-ready' || activeTab === 'shop-floor') && canShop) ||
+      (activeTab === 'registers' && canReg) ||
+      (activeTab === 'reports' && canRep);
+    if (!allowed) {
+      if (canDash) setActiveTab('dashboard');
+      else if (canShop) setActiveTab('qc-ready');
+      else if (canReg) setActiveTab('registers');
+      else if (canRep) setActiveTab('reports');
+    }
+  }, [activeTab, canDash, canShop, canReg, canRep]);
+
   // Drilldown Triggers
   const handleSelectDefectProcess = (processName: string) => {
     const matched = allRegisters.reworks.filter((r) => r.stage?.toLowerCase() === processName.toLowerCase());
@@ -163,11 +182,30 @@ export function QCManagementView() {
     }
   };
 
+  // Approve a fix sent back by Production and close QC Alert while keeping Defect Register history
+  const handleApproveFloorCorrection = async (rw: ReworkRecord) => {
+    try {
+      await qcService.approveProductionCorrectionInQC(
+        rw.id,
+        rw.qc_record_id,
+        currentUser?.full_name || currentUser?.username || 'QC Inspector'
+      );
+      setSaveStatusMsg({
+        type: 'success',
+        text: `Verified & Approved correction for ${rw.job_card_no || rw.item_name}. Defect history archived in QC Rework & Defects.`,
+      });
+      await loadData();
+    } catch (e: any) {
+      console.error('Failed to approve floor correction', e);
+      alert('Error approving floor correction: ' + e.message);
+    }
+  };
+
   // Shop Floor: Save Stage Item (or Update Saved Record after Correction, or Direct Save from QC Ready)
   const handleSaveStagedItem = async (item: QCItemForm) => {
     if (editingSavedRecord && item.log_id && item.id) {
       try {
-        await qcService.updateQCRecordAfterCorrection(item.id, item);
+        await qcService.updateQCRecordAfterCorrection(item.id, item, item.reworkDraft);
         setEditingSavedRecord(false);
         setEditingItem(null);
         await loadData();
@@ -473,21 +511,23 @@ export function QCManagementView() {
             <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
           </button>
 
-          <button
-            onClick={() => {
-              setStagedItems([]);
-              setActiveTab('shop-floor');
-            }}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-xs transition flex items-center space-x-1.5"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Shop Floor QC</span>
-          </button>
+          {canShop && (
+            <button
+              onClick={() => {
+                setStagedItems([]);
+                setActiveTab('shop-floor');
+              }}
+              className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-xs transition flex items-center space-x-1.5"
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Shop Floor QC</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* Live Notification Alert when Production Panels finish Stickering & Labeling */}
-      {qcReadyPanels.length > 0 && activeTab !== 'qc-ready' && (
+      {canShop && qcReadyPanels.length > 0 && activeTab !== 'qc-ready' && (
         <div className="bg-gradient-to-r from-amber-50 via-orange-50 to-amber-50 border border-amber-300 rounded-2xl p-3.5 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden animate-in fade-in">
           <div className="flex items-center space-x-3">
             <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs animate-pulse">
@@ -517,81 +557,96 @@ export function QCManagementView() {
       {/* QC Sub-Navigation Tabs (Desktop & Tablet) */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-2 print:hidden">
         <div className="hidden md:flex flex-wrap gap-1.5 sm:gap-2">
-          <button
-            onClick={() => setActiveTab('dashboard')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 ${
-              activeTab === 'dashboard'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200'
-            }`}
-          >
-            <Microscope className="w-4 h-4" />
-            <span>QC Dashboard &amp; Analytics</span>
-          </button>
+          {canDash && (
+            <button
+              onClick={() => setActiveTab('dashboard')}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 ${
+                activeTab === 'dashboard'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200'
+              }`}
+            >
+              <Microscope className="w-4 h-4" />
+              <span>QC Dashboard &amp; Analytics</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('qc-ready')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 ${
-              activeTab === 'qc-ready'
-                ? 'bg-amber-600 text-white shadow-xs'
-                : qcReadyPanels.length > 0
-                ? 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-300'
-                : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200'
-            }`}
-          >
-            <Bell className="w-4 h-4" />
-            <span>QC Ready</span>
-            {qcReadyPanels.length > 0 && (
-              <span
-                className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
-                  activeTab === 'qc-ready' ? 'bg-white text-amber-700' : 'bg-amber-600 text-white'
-                }`}
-              >
-                {qcReadyPanels.length}
-              </span>
-            )}
-          </button>
+          {canShop && (
+            <button
+              onClick={() => setActiveTab('qc-ready')}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 ${
+                activeTab === 'qc-ready'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : qcReadyPanels.length > 0
+                  ? 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-300'
+                  : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200'
+              }`}
+            >
+              <Bell className="w-4 h-4" />
+              <span>QC Ready</span>
+              {qcReadyPanels.length > 0 && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
+                    activeTab === 'qc-ready' ? 'bg-white text-amber-700' : 'bg-amber-600 text-white'
+                  }`}
+                >
+                  {qcReadyPanels.length}
+                </span>
+              )}
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('shop-floor')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 ${
-              activeTab === 'shop-floor'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200'
-            }`}
-          >
-            <ClipboardList className="w-4 h-4" />
-            <span>Shop Floor Entry</span>
-            {stagedItems.length > 0 && (
-              <span className="bg-emerald-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-bold">
-                {stagedItems.length}
-              </span>
-            )}
-          </button>
+          {canShop && (
+            <button
+              onClick={() => setActiveTab('shop-floor')}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 ${
+                activeTab === 'shop-floor'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200'
+              }`}
+            >
+              <ClipboardList className="w-4 h-4" />
+              <span>Shop Floor Entry</span>
+              {stagedItems.length > 0 && (
+                <span className="bg-emerald-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-bold">
+                  {stagedItems.length}
+                </span>
+              )}
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('registers')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 ${
-              activeTab === 'registers'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200'
-            }`}
-          >
-            <Layers className="w-4 h-4" />
-            <span>QC &amp; Defect Registers</span>
-          </button>
+          {canReg && (
+            <button
+              onClick={() => setActiveTab('registers')}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 ${
+                activeTab === 'registers'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200'
+              }`}
+            >
+              <Layers className="w-4 h-4" />
+              <span>QC &amp; Defect Registers</span>
+              {allRegisters.reworks.some((r) => r.floor_status === 'sent_to_qc') && (
+                <span className="bg-indigo-600 text-white text-[10px] px-1.5 py-0.5 rounded-full font-extrabold animate-pulse">
+                  {allRegisters.reworks.filter((r) => r.floor_status === 'sent_to_qc').length} Fixed
+                </span>
+              )}
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveTab('reports')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 ${
-              activeTab === 'reports'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200'
-            }`}
-          >
-            <Printer className="w-4 h-4" />
-            <span>A4 Quality Dossier</span>
-          </button>
+          {canRep && (
+            <button
+              onClick={() => setActiveTab('reports')}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center space-x-2 ${
+                activeTab === 'reports'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200'
+              }`}
+            >
+              <Printer className="w-4 h-4" />
+              <span>A4 Quality Dossier</span>
+            </button>
+          )}
         </div>
 
         {/* Global Date Filter Controls */}
@@ -1195,14 +1250,20 @@ export function QCManagementView() {
                       <div className="flex items-center justify-between pt-2 border-t border-slate-200/80 gap-2">
                         <span className="text-[11px] text-slate-500">Inspector: {q.employee_name}</span>
                         <div className="flex items-center space-x-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenPrintChecklistForRecord(q)}
-                            className="px-2.5 py-1.5 bg-white border border-slate-300 text-slate-700 rounded-xl text-[11px] font-semibold flex items-center space-x-1"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                            <span>Print F-QC-04</span>
-                          </button>
+                          {q.stage === 'Final QC' ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPrintChecklistForRecord(q)}
+                              className="px-2.5 py-1.5 bg-white border border-slate-300 text-slate-700 rounded-xl text-[11px] font-semibold flex items-center space-x-1"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>Print F-QC-04</span>
+                            </button>
+                          ) : (
+                            <span className="px-2 py-1 text-[10px] font-semibold rounded-lg bg-slate-100 text-slate-500">
+                              {q.stage} Log
+                            </span>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleOpenEditSavedRecord(q)}
@@ -1267,15 +1328,17 @@ export function QCManagementView() {
                           </td>
                           <td className="p-3 text-slate-500">{q.employee_name}</td>
                           <td className="p-3 text-right whitespace-nowrap space-x-1">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenPrintChecklistForRecord(q)}
-                              className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold inline-flex items-center space-x-1"
-                              title="Print F-QC-04 Checksheet"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                              <span>Print</span>
-                            </button>
+                            {q.stage === 'Final QC' && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenPrintChecklistForRecord(q)}
+                                className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold inline-flex items-center space-x-1"
+                                title="Print F-QC-04 Checksheet"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>Print F-QC-04</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleOpenEditSavedRecord(q)}
@@ -1298,6 +1361,17 @@ export function QCManagementView() {
           {/* Sub-Tab B: Defect Monitoring Register */}
           {registerSubTab === 'defects' && (
             <>
+              {allRegisters.reworks.some((r) => r.floor_status === 'sent_to_qc') && (
+                <div className="mb-3 bg-indigo-50 border border-indigo-200 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center space-x-2.5">
+                    <Bell className="w-4 h-4 text-indigo-600 animate-pulse shrink-0" />
+                    <span className="text-xs font-bold text-indigo-950">
+                      {allRegisters.reworks.filter((r) => r.floor_status === 'sent_to_qc').length} panel(s) corrected by Production and sent back for QC Verification &amp; Approval.
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {/* Mobile Card View */}
               <div className="md:hidden space-y-2.5">
                 {filteredReworks.length === 0 ? (
@@ -1306,9 +1380,38 @@ export function QCManagementView() {
                   </div>
                 ) : (
                   filteredReworks.map((r, idx) => (
-                    <div key={idx} className="border border-rose-200/80 rounded-2xl p-3.5 bg-rose-50/30 space-y-2 text-xs">
+                    <div
+                      key={idx}
+                      className={`border rounded-2xl p-3.5 space-y-2 text-xs ${
+                        r.floor_status === 'sent_to_qc'
+                          ? 'border-indigo-300 bg-indigo-50/40'
+                          : 'border-rose-200/80 bg-rose-50/30'
+                      }`}
+                    >
                       <div className="flex items-start justify-between gap-2">
                         <div>
+                          <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                            {r.job_card_no && (
+                              <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                                {r.job_card_no}
+                              </span>
+                            )}
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                r.verification_status === 'OK'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : r.floor_status === 'sent_to_qc'
+                                  ? 'bg-indigo-100 text-indigo-800 border-indigo-300 animate-pulse'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200'
+                              }`}
+                            >
+                              {r.verification_status === 'OK'
+                                ? 'QC Approved'
+                                : r.floor_status === 'sent_to_qc'
+                                ? 'Fixed by Floor • Verify'
+                                : 'Waiting Floor Fix'}
+                            </span>
+                          </div>
                           <span className="text-[10px] font-semibold text-slate-500">
                             {r.issue_date} • {r.stage} • Qty: {r.qty}
                           </span>
@@ -1316,14 +1419,25 @@ export function QCManagementView() {
                           <p className="font-semibold text-rose-600 text-xs mt-0.5">{r.reason}</p>
                         </div>
                       </div>
-                      {(r.root_cause || r.action_taken || r.corrective_action) && (
+                      {(r.root_cause || r.action_taken || r.corrective_action || r.floor_fixed_by) && (
                         <div className="text-[11px] text-slate-600 space-y-0.5 pt-1 border-t border-rose-100">
                           {r.root_cause && <p><strong>Root Cause:</strong> {r.root_cause}</p>}
-                          {r.action_taken && <p><strong>Action:</strong> {r.action_taken}</p>}
-                          {r.corrective_action && <p className="text-emerald-700"><strong>Corrective:</strong> {r.corrective_action}</p>}
+                          {r.action_taken && <p><strong>Floor Action:</strong> {r.action_taken}</p>}
+                          {r.floor_fixed_by && <p className="text-indigo-700"><strong>Corrected By:</strong> {r.floor_fixed_by}</p>}
+                          {r.floor_notes && <p className="text-indigo-700"><strong>Floor Notes:</strong> {r.floor_notes}</p>}
+                          {r.corrective_action && <p className="text-emerald-700"><strong>QC Final Note:</strong> {r.corrective_action}</p>}
                         </div>
                       )}
-                      <div className="pt-1.5 flex justify-end">
+                      <div className="pt-1.5 flex flex-wrap items-center justify-end gap-1.5">
+                        {r.verification_status !== 'OK' && (
+                          <button
+                            type="button"
+                            onClick={() => handleApproveFloorCorrection(r)}
+                            className="px-3 py-1.5 rounded-xl font-bold text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition"
+                          >
+                            ✓ Approve Floor Fix &amp; Save
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => handleToggleVerification(r.id, r.verification_status)}
@@ -1333,7 +1447,7 @@ export function QCManagementView() {
                               : 'bg-amber-50 text-amber-700 border-amber-200'
                           }`}
                         >
-                          {r.verification_status === 'OK' ? '✓ VERIFIED OK' : '⏳ MARK VERIFIED OK'}
+                          {r.verification_status === 'OK' ? '✓ VERIFIED OK' : '⏳ Toggle OK'}
                         </button>
                       </div>
                     </div>
@@ -1347,10 +1461,10 @@ export function QCManagementView() {
                 <thead>
                   <tr className="bg-slate-50 text-rose-600 text-[11px] font-bold uppercase tracking-wider border-b border-rose-100">
                     <th className="p-3">Issue Date</th>
-                    <th className="p-3">Item / Panel</th>
+                    <th className="p-3">Item / Panel &amp; JC</th>
                     <th className="p-3">Stage</th>
                     <th className="p-3">Defect Reason &amp; Root Cause</th>
-                    <th className="p-3">Action &amp; Corrective Plan</th>
+                    <th className="p-3">Production Action &amp; Loop Status</th>
                     <th className="p-3">Qty</th>
                     <th className="p-3 text-center">Verification Status</th>
                   </tr>
@@ -1364,34 +1478,77 @@ export function QCManagementView() {
                     </tr>
                   ) : (
                     filteredReworks.map((r, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/70 transition">
+                      <tr key={idx} className={`transition ${r.floor_status === 'sent_to_qc' ? 'bg-indigo-50/40 hover:bg-indigo-50/70' : 'hover:bg-slate-50/70'}`}>
                         <td className="p-3 whitespace-nowrap">{r.issue_date}</td>
-                        <td className="p-3 font-bold text-slate-900">{r.item_name}</td>
+                        <td className="p-3">
+                          <div className="font-bold text-slate-900">{r.item_name}</div>
+                          {r.job_card_no && (
+                            <span className="inline-block mt-0.5 font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                              {r.job_card_no}
+                            </span>
+                          )}
+                        </td>
                         <td className="p-3 font-semibold text-slate-800">{r.stage}</td>
                         <td className="p-3">
                           <p className="font-semibold text-rose-600">{r.reason}</p>
                           {r.root_cause && <p className="text-[10px] text-slate-500">Root Cause: {r.root_cause}</p>}
                         </td>
-                        <td className="p-3">
+                        <td className="p-3 space-y-1">
+                          <div>
+                            <span
+                              className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                r.verification_status === 'OK'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : r.floor_status === 'sent_to_qc'
+                                  ? 'bg-indigo-100 text-indigo-800 border-indigo-300 animate-pulse'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200'
+                              }`}
+                            >
+                              {r.verification_status === 'OK'
+                                ? 'QC Approved'
+                                : r.floor_status === 'sent_to_qc'
+                                ? 'Sent Back by Production — Verify'
+                                : 'QC Alert Open on Floor'}
+                            </span>
+                          </div>
                           <p className="text-slate-700">{r.action_taken || '-'}</p>
+                          {r.floor_fixed_by && (
+                            <p className="text-[10px] text-indigo-700 font-semibold">
+                              Fixed by {r.floor_fixed_by}{r.floor_notes ? ` (${r.floor_notes})` : ''}
+                            </p>
+                          )}
                           {r.corrective_action && (
                             <p className="text-[10px] text-emerald-600">Corrective: {r.corrective_action}</p>
                           )}
                         </td>
                         <td className="p-3 font-bold text-slate-900">{r.qty}</td>
-                        <td className="p-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleVerification(r.id, r.verification_status)}
-                            className={`px-3 py-1 rounded-full font-bold text-[10px] transition shadow-xs border ${
-                              r.verification_status === 'OK'
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                                : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
-                            }`}
-                            title="Click to toggle status"
-                          >
-                            {r.verification_status === 'OK' ? '✓ VERIFIED OK' : '⏳ PENDING REWORK'}
-                          </button>
+                        <td className="p-3 text-center space-y-1.5">
+                          {r.verification_status !== 'OK' && (
+                            <div>
+                              <button
+                                type="button"
+                                onClick={() => handleApproveFloorCorrection(r)}
+                                className="px-3 py-1 rounded-full font-bold text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition"
+                                title="Approve Floor Correction & Mark Accepted"
+                              >
+                                ✓ Approve Floor Fix
+                              </button>
+                            </div>
+                          )}
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleVerification(r.id, r.verification_status)}
+                              className={`px-3 py-1 rounded-full font-bold text-[10px] transition shadow-xs border ${
+                                r.verification_status === 'OK'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                  : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                              }`}
+                              title="Click to toggle status"
+                            >
+                              {r.verification_status === 'OK' ? '✓ VERIFIED OK' : '⏳ PENDING REWORK'}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -1679,64 +1836,77 @@ export function QCManagementView() {
       />
 
       {/* Native Mobile App Bottom Navigation Bar for QC Mode (Phone Screens < md) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] px-2 py-1.5 flex items-center justify-around print:hidden">
-        <button
-          onClick={() => setActiveTab('dashboard')}
-          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition ${
-            activeTab === 'dashboard' ? 'text-blue-600 bg-blue-50' : 'text-slate-500'
-          }`}
-        >
-          <Microscope className="w-4 h-4 mb-0.5" />
-          <span>Analytics</span>
-        </button>
+      <nav className="ios-glass-card md:hidden fixed bottom-2 left-2 right-2 rounded-3xl z-40 px-2 py-1.5 flex items-center justify-around print:hidden">
+        {canDash && (
+          <button
+            onClick={() => setActiveTab('dashboard')}
+            className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition ${
+              activeTab === 'dashboard' ? 'text-blue-600 bg-blue-50' : 'text-slate-500'
+            }`}
+          >
+            <Microscope className="w-4 h-4 mb-0.5" />
+            <span>Analytics</span>
+          </button>
+        )}
 
-        <button
-          onClick={() => setActiveTab('qc-ready')}
-          className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl text-[10px] font-bold transition relative ${
-            activeTab === 'qc-ready' ? 'text-amber-600 bg-amber-50' : 'text-slate-500'
-          }`}
-        >
-          <Bell className="w-4 h-4 mb-0.5" />
-          <span>QC Ready</span>
-          {qcReadyPanels.length > 0 && (
-            <span className="absolute -top-0.5 right-0.5 bg-amber-600 text-white text-[9px] px-1 rounded-full font-extrabold">
-              {qcReadyPanels.length}
-            </span>
-          )}
-        </button>
+        {canShop && (
+          <button
+            onClick={() => setActiveTab('qc-ready')}
+            className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl text-[10px] font-bold transition relative ${
+              activeTab === 'qc-ready' ? 'text-amber-600 bg-amber-50' : 'text-slate-500'
+            }`}
+          >
+            <Bell className="w-4 h-4 mb-0.5" />
+            <span>QC Ready</span>
+            {qcReadyPanels.length > 0 && (
+              <span className="absolute -top-0.5 right-0.5 bg-amber-600 text-white text-[9px] px-1 rounded-full font-extrabold">
+                {qcReadyPanels.length}
+              </span>
+            )}
+          </button>
+        )}
 
-        <button
-          onClick={() => {
-            setEditingSavedRecord(false);
-            setEditingItem(null);
-            setIsWizardOpen(true);
-          }}
-          className="flex flex-col items-center justify-center -mt-4 bg-blue-600 hover:bg-blue-700 text-white w-14 h-14 rounded-2xl shadow-lg border-4 border-white active:scale-95 transition"
-          title="New QC Inspection"
-        >
-          <Plus className="w-5 h-5" />
-          <span className="text-[9px] font-extrabold">QC</span>
-        </button>
+        {canShop && (
+          <button
+            onClick={() => {
+              setEditingSavedRecord(false);
+              setEditingItem(null);
+              setIsWizardOpen(true);
+            }}
+            className="flex flex-col items-center justify-center -mt-4 bg-blue-600 hover:bg-blue-700 text-white w-14 h-14 rounded-2xl shadow-lg border-4 border-white active:scale-95 transition"
+            title="New QC Inspection"
+          >
+            <Plus className="w-5 h-5" />
+            <span className="text-[9px] font-extrabold">QC</span>
+          </button>
+        )}
 
-        <button
-          onClick={() => setActiveTab('registers')}
-          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition ${
-            activeTab === 'registers' ? 'text-blue-600 bg-blue-50' : 'text-slate-500'
-          }`}
-        >
-          <Layers className="w-4 h-4 mb-0.5" />
-          <span>Registers</span>
-        </button>
+        {canReg && (
+          <button
+            onClick={() => setActiveTab('registers')}
+            className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition relative ${
+              activeTab === 'registers' ? 'text-blue-600 bg-blue-50' : 'text-slate-500'
+            }`}
+          >
+            <Layers className="w-4 h-4 mb-0.5" />
+            <span>Registers</span>
+            {allRegisters.reworks.some((r) => r.floor_status === 'sent_to_qc') && (
+              <span className="absolute -top-0.5 right-0.5 w-2 h-2 rounded-full bg-indigo-600 animate-ping" />
+            )}
+          </button>
+        )}
 
-        <button
-          onClick={() => setActiveTab('reports')}
-          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition ${
-            activeTab === 'reports' ? 'text-blue-600 bg-blue-50' : 'text-slate-500'
-          }`}
-        >
-          <Printer className="w-4 h-4 mb-0.5" />
-          <span>Dossier</span>
-        </button>
+        {canRep && (
+          <button
+            onClick={() => setActiveTab('reports')}
+            className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition ${
+              activeTab === 'reports' ? 'text-blue-600 bg-blue-50' : 'text-slate-500'
+            }`}
+          >
+            <Printer className="w-4 h-4 mb-0.5" />
+            <span>Dossier</span>
+          </button>
+        )}
       </nav>
     </div>
   );

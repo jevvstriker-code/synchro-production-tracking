@@ -245,6 +245,12 @@ export function useAuthController() {
         if (currentUser.role === 'fitter' && moduleId === 'qr-generator') {
           return false;
         }
+        // FG Line & Dispatched Panels inherit from assembly_lines / dashboard permissions
+        if (moduleId === 'fg-line' || moduleId === 'dispatched-panels') {
+          if (currentUser.permissions.view_assembly_lines !== undefined) {
+            return !!currentUser.permissions.view_assembly_lines;
+          }
+        }
         const key = `view_${moduleId.replace(/-/g, '_')}` as keyof typeof currentUser.permissions;
         if (currentUser.permissions[key] !== undefined) {
           return !!currentUser.permissions[key];
@@ -254,9 +260,9 @@ export function useAuthController() {
       // 4. Default fallback matrix by role
       switch (currentUser.role) {
         case 'supervisor':
-          return ['dashboard', 'job-cards', 'qr-generator', 'assembly-lines', 'rework-register', 'reports', 'qc-dashboard', 'qc-registers'].includes(moduleId);
+          return ['dashboard', 'job-cards', 'qr-generator', 'assembly-lines', 'fg-line', 'dispatched-panels', 'rework-register', 'reports', 'qc-dashboard', 'qc-registers'].includes(moduleId);
         case 'ppc':
-          return ['dashboard', 'job-cards', 'qr-generator', 'assembly-lines', 'reports'].includes(moduleId);
+          return ['dashboard', 'job-cards', 'qr-generator', 'assembly-lines', 'fg-line', 'dispatched-panels', 'reports'].includes(moduleId);
         case 'fitter': {
           // Fitters NEVER have QC access:
           if (moduleId.startsWith('qc-') || moduleId === 'qc-management') return false;
@@ -272,12 +278,12 @@ export function useAuthController() {
             return currentUser.permissions?.view_dashboard === true;
           }
           // Default floor modules permitted for fitter:
-          return ['assembly-lines', 'job-cards'].includes(moduleId);
+          return ['assembly-lines', 'fg-line', 'dispatched-panels', 'job-cards'].includes(moduleId);
         }
         case 'qc_inspector':
-          return ['qc-dashboard', 'qc-shop-floor', 'qc-registers', 'qc-reports', 'dashboard', 'job-cards', 'assembly-lines', 'rework-register'].includes(moduleId);
+          return ['qc-dashboard', 'qc-shop-floor', 'qc-registers', 'qc-reports', 'dashboard', 'job-cards', 'assembly-lines', 'fg-line', 'dispatched-panels', 'rework-register'].includes(moduleId);
         case 'dashboard_viewer':
-          return ['qc-dashboard', 'qc-registers', 'qc-reports', 'dashboard', 'reports'].includes(moduleId);
+          return ['qc-dashboard', 'qc-registers', 'qc-reports', 'dashboard', 'fg-line', 'dispatched-panels', 'reports'].includes(moduleId);
         default:
           return moduleId === 'dashboard' || moduleId === 'qc-dashboard';
       }

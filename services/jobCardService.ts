@@ -155,6 +155,16 @@ export const jobCardService = {
     return data as JobCard;
   },
 
+  async markPanelDispatched(jobCardId: string): Promise<JobCard> {
+    const todayStr = new Date().toISOString().split('T')[0];
+    return this.updateJobCard(jobCardId, {
+      status: 'dispatched' as JobCard['status'],
+      current_stage: 'Dispatched',
+      current_stage_idx: 10,
+      production_end_date: todayStr,
+    });
+  },
+
   async deleteJobCard(id: string): Promise<boolean> {
     const { error } = await supabase
       .from('job_cards')

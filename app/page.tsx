@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/components/AuthContext';
+import { useTheme } from '@/components/ThemeContext';
 import { Navbar } from '@/components/Navbar';
 import { DashboardCharts } from '@/components/DashboardCharts';
 import { FastStageWizardModal } from '@/components/FastStageWizardModal';
@@ -27,8 +28,10 @@ import { auditService } from '@/services/auditService';
 import { analyticsService } from '@/services/analyticsService';
 import { assemblyLineService } from '@/services/assemblyLineService';
 import { approvalService } from '@/services/approvalService';
+import { qcService } from '@/services/qcService';
 import { supabase, supabaseQC } from '@/lib/supabase/client';
 import { JobCard, StageLog, ReworkLog, AuditTrail, AssemblyLine, PRODUCTION_STAGES, ASSEMBLY_LINES } from '@/types';
+import { ReworkRecord } from '@/types/qc';
 
 import {
   Boxes,
@@ -58,7 +61,18 @@ import {
   Zap,
   FileJson,
   ShieldAlert,
-  Calendar
+  Calendar,
+  PackageCheck,
+  Truck,
+  Bell,
+  Sun,
+  Moon,
+  Microscope,
+  Users,
+  Settings,
+  CheckCircle2,
+  Send,
+  BarChart3
 } from 'lucide-react';
 
 export default function HomePage() {
@@ -71,6 +85,7 @@ export default function HomePage() {
     isDeveloper,
     isQCInspector,
     canView,
+    canViewQC,
     requiresApproval,
     canCreateJobCard,
     welcomeBanner,
@@ -81,6 +96,8 @@ export default function HomePage() {
     portalMode,
     setPortalMode,
   } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
+  const hasAutoMobileHomeRef = useRef<boolean>(false);
 
   // Splash Screen State
   const [showSplash, setShowSplash] = useState<boolean>(true);
@@ -121,6 +138,17 @@ export default function HomePage() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchFilter, setSearchFilter] = useState<string>('');
   const [qcReadyCount, setQcReadyCount] = useState<number>(0);
+  const [activeQCAlerts, setActiveQCAlerts] = useState<ReworkRecord[]>([]);
+  const [acceptedFinalSet, setAcceptedFinalSet] = useState<Set<string>>(new Set());
+
+  // FG Line, Dispatched, Mobile Home & QC Alert Resolution States
+  const [fgSearch, setFgSearch] = useState<string>('');
+  const [dispatchedSearch, setDispatchedSearch] = useState<string>('');
+  const [mobileHomeSearch, setMobileHomeSearch] = useState<string>('');
+  const [resolvingQCAlert, setResolvingQCAlert] = useState<ReworkRecord | null>(null);
+  const [qcFixActionText, setQcFixActionText] = useState<string>('');
+  const [qcFixNotesText, setQcFixNotesText] = useState<string>('');
+  const [isSubmittingQCFix, setIsSubmittingQCFix] = useState<boolean>(false);
 
   // Selection state for multiple records print
   const [selectedPanelIds, setSelectedPanelIds] = useState<Set<string>>(new Set());
@@ -181,25 +209,28 @@ export default function HomePage() {
     try {
       const activeStart = isProdCustomDate ? prodStartDate : undefined;
       const activeEnd = isProdCustomDate ? prodEndDate : undefined;
-      const [cards, lines, reworks, audits, analytics, qcRes] = await Promise.all([
+      const [cards, lines, reworks, audits, analytics, qcRes, qcAlerts] = await Promise.all([
         jobCardService.getAllJobCards(),
         assemblyLineService.getAll(),
         reworkService.getAllReworkLogs(),
         auditService.getAuditLogs(50),
         analyticsService.getDashboardAnalytics(isProdCustomDate ? 'custom' : prodPeriod, activeStart, activeEnd),
         supabaseQC.from('qc_records').select('job_card_no, serial_no, stage, status').eq('stage', 'Final QC').eq('status', 'Accepted'),
+        qcService.getActiveProductionQCAlerts(),
       ]);
       setJobCards(cards);
       setAssemblyLines(lines);
       setReworkLogs(reworks);
       setAuditLogs(audits);
       setAnalyticsData(analytics);
+      setActiveQCAlerts(qcAlerts);
 
-      const acceptedFinalSet = new Set(
+      const finalAccSet = new Set(
         (qcRes.data || []).flatMap((r: any) => [r.job_card_no, r.serial_no].filter(Boolean))
       );
+      setAcceptedFinalSet(finalAccSet);
       const readyCnt = cards.filter(
-        (c) => c.current_stage_idx >= 7 && c.status !== 'dispatched' && !acceptedFinalSet.has(c.job_card_no)
+        (c) => c.current_stage_idx >= 7 && c.status !== 'dispatched' && !finalAccSet.has(c.job_card_no)
       ).length;
       setQcReadyCount(readyCnt);
     } catch (e) {
@@ -233,6 +264,9 @@ export default function HomePage() {
       .on('postgres_changes', { event: '*', schema: 'synchro_production_tracking', table: 'approval_requests' }, () => {
         loadAllData(true);
       })
+      .on('postgres_changes', { event: '*', schema: 'synchro_qc_app', table: 'reworks' }, () => {
+        loadAllData(true);
+      })
       .subscribe();
 
     return () => {
@@ -240,6 +274,16 @@ export default function HomePage() {
       supabase.removeChannel(channel);
     };
   }, [loadAllData]);
+
+  // Default Phone (< 768px) users to the Apple iOS Glassmorphic Home Grid on entry
+  useEffect(() => {
+    if (isLoggedIn && !hasAutoMobileHomeRef.current && typeof window !== 'undefined' && window.innerWidth < 768) {
+      hasAutoMobileHomeRef.current = true;
+      if (portalMode === 'production' && activeTab === 'dashboard') {
+        setActiveTab('mobile-home');
+      }
+    }
+  }, [isLoggedIn, portalMode, activeTab]);
 
   // Fitter Role Access Restriction:
   // If a fitter logs in without admin dashboard approval, redirect them directly to Assembly Lines
@@ -535,6 +579,73 @@ export default function HomePage() {
     }
   };
 
+  // Derived Collections: Active Floor vs FG Line vs Dispatched + QC Alert Mapping
+  const activeFloorPanels = jobCards.filter((jc) => jc.status !== 'completed' && jc.status !== 'dispatched');
+  const fgPanels = jobCards.filter((jc) => jc.status === 'completed');
+  const dispatchedPanels = jobCards.filter((jc) => jc.status === 'dispatched');
+
+  const qcAlertMap = new Map<string, ReworkRecord>();
+  activeQCAlerts.forEach((rw) => {
+    const key = rw.job_card_no || '';
+    if (!key) return;
+    const existing = qcAlertMap.get(key);
+    if (!existing || (existing.floor_status === 'sent_to_qc' && rw.floor_status === 'qc_alert')) {
+      qcAlertMap.set(key, rw);
+    }
+  });
+
+  const handleMarkPanelDispatched = async (card: JobCard) => {
+    if (!confirm(`Confirm gate pass & final dispatch handover for ${card.job_card_no} (${card.product_name})?`)) return;
+    try {
+      await jobCardService.markPanelDispatched(card.id);
+      await auditService.logAudit({
+        job_card_no: card.job_card_no,
+        action: 'Dispatched Panel from FG Line',
+        actor_name: currentUser?.full_name || currentUser?.username || 'Supervisor',
+        actor_role: currentUser?.role || 'supervisor',
+        details: `Transferred ${card.product_name} (Lot: ${card.lot_qty || 1}) from FG Line to Dispatched Panels`,
+      });
+      await loadAllData();
+    } catch (err: any) {
+      alert('Failed to dispatch panel: ' + err.message);
+    }
+  };
+
+  const handleOpenResolveQCAlert = (rw: ReworkRecord) => {
+    setResolvingQCAlert(rw);
+    setQcFixActionText(rw.action_taken || '');
+    setQcFixNotesText(rw.floor_notes || '');
+  };
+
+  const handleSubmitQCFix = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resolvingQCAlert || !qcFixActionText.trim()) return;
+    setIsSubmittingQCFix(true);
+    try {
+      const actorName = currentUser?.full_name || currentUser?.username || 'Production Team';
+      await qcService.markProductionCorrectedAndSendToQC(resolvingQCAlert.id, {
+        fixedBy: actorName,
+        actionTaken: qcFixActionText.trim(),
+        notes: qcFixNotesText.trim(),
+      });
+      await auditService.logAudit({
+        job_card_no: resolvingQCAlert.job_card_no || resolvingQCAlert.item_name,
+        action: 'Production Fixed QC Alert & Sent to QC',
+        actor_name: actorName,
+        actor_role: currentUser?.role || 'fitter',
+        details: `Defect: ${resolvingQCAlert.reason} | Correction: ${qcFixActionText.trim()}`,
+      });
+      setResolvingQCAlert(null);
+      setQcFixActionText('');
+      setQcFixNotesText('');
+      await loadAllData();
+    } catch (err: any) {
+      alert('Error sending correction to QC: ' + err.message);
+    } finally {
+      setIsSubmittingQCFix(false);
+    }
+  };
+
   // Filter panels for dashboard table
   const filteredPanels = jobCards.filter((jc) => {
     // Period date filter
@@ -624,6 +735,9 @@ export default function HomePage() {
             setIsImportExportModalOpen(true);
           }}
           qcReadyCount={qcReadyCount}
+          qcAlertCount={activeQCAlerts.length}
+          fgCount={fgPanels.length}
+          dispatchedCount={dispatchedPanels.length}
         />
 
         {/* Welcome Toast Notification Banner */}
@@ -647,7 +761,7 @@ export default function HomePage() {
         <main className="flex-1 w-full max-w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-6 overflow-y-auto">
         {portalMode === 'qc' ? (
           <QCManagementView />
-        ) : !isAdmin && !canView(activeTab) ? (
+        ) : activeTab !== 'mobile-home' && !isAdmin && !canView(activeTab) ? (
           <div className="bg-white border border-slate-200 rounded-3xl p-8 sm:p-12 text-center max-w-lg mx-auto shadow-sm space-y-4 my-8">
             <div className="w-16 h-16 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center mx-auto border border-amber-200 shadow-sm">
               <ShieldAlert className="w-8 h-8" />
@@ -671,6 +785,215 @@ export default function HomePage() {
           </div>
         ) : (
           <>
+        {/* ================= MOBILE APPLE iOS FROSTED HOME GRID ================= */}
+        {activeTab === 'mobile-home' && (() => {
+          const hour = new Date().getHours();
+          const greetingText = hour < 12 ? 'Good Morning' : hour < 17 ? 'Good Afternoon' : 'Good Evening';
+          const firstName = (currentUser?.full_name || currentUser?.username || 'Operator').split(' ')[0];
+          const quickMatches =
+            mobileHomeSearch.trim().length >= 2
+              ? jobCards
+                  .filter(
+                    (jc) =>
+                      jc.job_card_no.toLowerCase().includes(mobileHomeSearch.toLowerCase()) ||
+                      jc.product_name.toLowerCase().includes(mobileHomeSearch.toLowerCase()) ||
+                      (jc.customer_code || '').toLowerCase().includes(mobileHomeSearch.toLowerCase())
+                  )
+                  .slice(0, 5)
+              : [];
+
+          const mobileApps = [
+            { id: 'dashboard', label: 'Dashboard', icon: BarChart3, color: 'bg-[#0A84FF]', allowed: isAdmin || canView('dashboard') },
+            { id: 'assembly-lines', label: 'Assembly', icon: Layers, color: 'bg-[#30D158]', badge: activeFloorPanels.length, allowed: isAdmin || canView('assembly-lines') },
+            { id: 'fg-line', label: 'FG Line', icon: PackageCheck, color: 'bg-teal-500', badge: fgPanels.length, allowed: isAdmin || canView('fg-line') },
+            { id: 'dispatched-panels', label: 'Dispatched', icon: Truck, color: 'bg-indigo-500', badge: dispatchedPanels.length, allowed: isAdmin || canView('dispatched-panels') },
+            { id: 'rework-register', label: 'QC Alerts', icon: Bell, color: 'bg-[#FF453A]', alertBadge: activeQCAlerts.length, allowed: isAdmin || canView('rework-register') },
+            { id: 'qr-generator', label: 'Job & QR', icon: QrCode, color: 'bg-sky-500', allowed: isAdmin || canView('qr-generator') },
+            { id: 'qc-switch', label: 'QC Mode', icon: Microscope, color: 'bg-purple-500', badge: qcReadyCount, allowed: canViewQC },
+            { id: 'reports', label: 'Reports', icon: FileText, color: 'bg-[#FF9F0A]', allowed: isAdmin || canView('reports') },
+            { id: isAdmin ? 'admin-portal' : 'team-performance', label: isAdmin ? 'Admin' : 'Team KPI', icon: isAdmin ? Settings : Users, color: 'bg-slate-700', allowed: isAdmin || canView('team-performance') },
+          ].filter((app) => app.allowed);
+
+          return (
+            <section className="space-y-4 pb-6 animate-in fade-in">
+              {/* Desktop helper card if resized wider while on mobile-home */}
+              <div className="hidden md:flex ios-glass-card rounded-3xl p-6 items-center justify-between">
+                <div>
+                  <h2 className="text-lg font-extrabold text-slate-900">Mobile Apple Glass Home</h2>
+                  <p className="text-xs text-slate-600">You are viewing in laptop/desktop width.</p>
+                </div>
+                <button
+                  onClick={() => setActiveTab(canView('dashboard') ? 'dashboard' : 'assembly-lines')}
+                  className="bg-[#0A84FF] text-white px-4 py-2 rounded-2xl text-xs font-bold shadow"
+                >
+                  Open Desktop Workspace →
+                </button>
+              </div>
+
+              {/* iOS Greeting Header */}
+              <div className="ios-glass-card rounded-3xl p-4 flex items-center justify-between">
+                <div>
+                  <h2 className="text-xl font-extrabold tracking-tight text-slate-900">
+                    Hello, {firstName} 👋
+                  </h2>
+                  <p className="text-xs text-slate-600 font-medium mt-0.5">
+                    {greetingText} • <span className="capitalize">{currentUser?.role?.replace('_', ' ') || 'Staff'}</span>
+                  </p>
+                </div>
+
+                <div className="flex items-center space-x-2">
+                  <button
+                    onClick={toggleTheme}
+                    className="w-10 h-10 rounded-2xl ios-glass-card flex items-center justify-center text-slate-800 active:scale-95 transition"
+                    title={isDark ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+                  >
+                    {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-600" />}
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('rework-register')}
+                    className="relative w-10 h-10 rounded-2xl ios-glass-card flex items-center justify-center text-slate-800 active:scale-95 transition"
+                    title="QC Alerts & Rework"
+                  >
+                    <Bell className="w-4 h-4" />
+                    {activeQCAlerts.length > 0 && (
+                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#FF453A] text-white text-[9px] font-extrabold flex items-center justify-center animate-pulse">
+                        {activeQCAlerts.length}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Frosted Search Pill */}
+              <div className="ios-glass-card rounded-2xl px-3.5 py-2.5 flex items-center space-x-2.5">
+                <Search className="w-4 h-4 text-slate-500 shrink-0" />
+                <input
+                  type="text"
+                  placeholder="Search panel number, name, customer..."
+                  value={mobileHomeSearch}
+                  onChange={(e) => setMobileHomeSearch(e.target.value)}
+                  className="w-full bg-transparent text-xs font-medium text-slate-900 placeholder:text-slate-500 focus:outline-none border-none"
+                />
+                {mobileHomeSearch && (
+                  <button onClick={() => setMobileHomeSearch('')} className="text-slate-400 hover:text-slate-700">
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              {/* Quick Instant Search Hits */}
+              {quickMatches.length > 0 && (
+                <div className="ios-glass-card rounded-2xl p-3 space-y-2">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 px-1">
+                    Instant Panel Results
+                  </p>
+                  {quickMatches.map((jc) => (
+                    <button
+                      key={jc.id}
+                      onClick={() => handleOpenWizard(jc.job_card_no)}
+                      className="w-full text-left p-2.5 rounded-xl bg-white/60 hover:bg-white border border-white/40 flex items-center justify-between gap-2 transition"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono font-extrabold text-xs text-blue-600">{jc.job_card_no}</span>
+                        <p className="text-xs font-bold text-slate-900 truncate">{jc.product_name}</p>
+                        <p className="text-[10px] text-slate-500">{jc.current_stage}</p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Live QC Alert Notification Tile if Pending */}
+              {activeQCAlerts.length > 0 && (
+                <button
+                  onClick={() => setActiveTab('rework-register')}
+                  className="w-full text-left ios-glass-card rounded-2xl p-3.5 border border-rose-300/80 flex items-center justify-between gap-3 active:scale-[0.99] transition"
+                >
+                  <div className="flex items-center space-x-3">
+                    <div className="w-9 h-9 rounded-xl bg-[#FF453A] text-white flex items-center justify-center shrink-0 shadow">
+                      <AlertTriangle className="w-4 h-4 animate-pulse" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-extrabold text-rose-700">
+                        {activeQCAlerts.length} QC Rework Alert{activeQCAlerts.length > 1 ? 's' : ''} Active
+                      </p>
+                      <p className="text-[11px] text-slate-600">Tap to review defects &amp; send fixes back to QC</p>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-rose-600 shrink-0" />
+                </button>
+              )}
+
+              {/* 3x3 Frosted Apple iOS App Icon Grid */}
+              <div className="ios-glass-card rounded-3xl p-4">
+                <div className="grid grid-cols-3 gap-3">
+                  {mobileApps.map((app) => {
+                    const AppIcon = app.icon;
+                    return (
+                      <button
+                        key={app.id}
+                        onClick={() => {
+                          if (app.id === 'qc-switch') {
+                            setPortalMode('qc');
+                          } else {
+                            setActiveTab(app.id);
+                          }
+                        }}
+                        className="relative flex flex-col items-center justify-center p-3 rounded-2xl bg-white/45 hover:bg-white/75 border border-white/50 shadow-xs active:scale-95 transition"
+                      >
+                        <div className={`w-11 h-11 rounded-2xl ${app.color} text-white flex items-center justify-center shadow-md mb-2`}>
+                          <AppIcon className="w-5 h-5" />
+                        </div>
+                        <span className="text-[11px] font-bold text-slate-900 tracking-tight">{app.label}</span>
+                        {app.alertBadge !== undefined && app.alertBadge > 0 && (
+                          <span className="absolute top-1.5 right-1.5 bg-[#FF453A] text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-full shadow animate-pulse">
+                            {app.alertBadge}
+                          </span>
+                        )}
+                        {app.badge !== undefined && app.badge > 0 && (
+                          <span className="absolute top-1.5 right-1.5 bg-[#0A84FF] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full shadow">
+                            {app.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Glassmorphic Status Summary Tiles (Mockup Card Examples) */}
+              <div className="grid grid-cols-2 gap-3">
+                <div
+                  onClick={() => setActiveTab('assembly-lines')}
+                  className="ios-glass-card rounded-2xl p-3.5 cursor-pointer active:scale-95 transition"
+                >
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Active Floor</p>
+                  <div className="flex items-center justify-between mt-1">
+                    <span className="text-2xl font-extrabold text-slate-900">{activeFloorPanels.length}</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                      Live
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  onClick={() => setActiveTab('fg-line')}
+                  className="ios-glass-card rounded-2xl p-3.5 cursor-pointer active:scale-95 transition"
+                >
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">FG Line Ready</p>
+                  <div className="flex items-center justify-between mt-1">
+                    <span className="text-2xl font-extrabold text-emerald-600">{fgPanels.length}</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">
+                      Ship: {dispatchedPanels.length}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </section>
+          );
+        })()}
+
         {/* ================= TAB 1: DASHBOARD ================= */}
         {activeTab === 'dashboard' && (
           <section className="space-y-4 sm:space-y-6">
@@ -761,7 +1084,10 @@ export default function HomePage() {
 
             {/* KPI Cards Row */}
             <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
-              <div className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200/90 transition hover:shadow-md">
+              <div
+                onClick={() => setActiveTab('assembly-lines')}
+                className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200/90 transition hover:shadow-md cursor-pointer"
+              >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                     Active Panels
@@ -772,26 +1098,41 @@ export default function HomePage() {
                 </div>
                 <div className="mt-2 flex items-baseline">
                   <span className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-                    {analyticsData?.activeCount ?? 0}
+                    {activeFloorPanels.length}
                   </span>
                   <span className="ml-2 text-xs text-slate-500">Live On Floor</span>
                 </div>
               </div>
 
-              <div className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200/90 transition hover:shadow-md">
+              <div
+                onClick={() => setActiveTab('dispatched-panels')}
+                className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200/90 transition hover:shadow-md cursor-pointer"
+              >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Completed &amp; Shipped
+                    Dispatched &amp; FG
                   </span>
                   <div className="p-2 bg-emerald-50 text-emerald-600 rounded-xl">
-                    <CheckCircle className="w-4 h-4" />
+                    <Truck className="w-4 h-4" />
                   </div>
                 </div>
-                <div className="mt-2 flex items-baseline">
-                  <span className="text-2xl sm:text-3xl font-extrabold text-emerald-600">
-                    {analyticsData?.completedCount ?? 0}
-                  </span>
-                  <span className="ml-2 text-xs text-slate-500">Dispatched</span>
+                <div className="mt-2 flex items-baseline justify-between gap-1">
+                  <div>
+                    <span className="text-2xl sm:text-3xl font-extrabold text-emerald-600">
+                      {dispatchedPanels.length}
+                    </span>
+                    <span className="ml-1.5 text-xs text-slate-500">Shipped</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveTab('fg-line');
+                    }}
+                    className="text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full hover:bg-emerald-100"
+                  >
+                    FG: {fgPanels.length} →
+                  </button>
                 </div>
               </div>
 
@@ -829,20 +1170,30 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <div className="col-span-2 sm:col-span-1 bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200/90 transition hover:shadow-md">
+              <div
+                onClick={() => setActiveTab('rework-register')}
+                className="col-span-2 sm:col-span-1 bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200/90 transition hover:shadow-md cursor-pointer"
+              >
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Rework Register
+                    QC Alerts &amp; Rework
                   </span>
-                  <div className="p-2 bg-purple-50 text-purple-600 rounded-xl">
+                  <div className="p-2 bg-rose-50 text-rose-600 rounded-xl">
                     <RotateCcw className="w-4 h-4" />
                   </div>
                 </div>
-                <div className="mt-2 flex items-baseline">
-                  <span className="text-2xl sm:text-3xl font-extrabold text-purple-600">
-                    {reworkLogs.length}
-                  </span>
-                  <span className="ml-2 text-xs text-slate-500">Cases</span>
+                <div className="mt-2 flex items-baseline justify-between">
+                  <div>
+                    <span className="text-2xl sm:text-3xl font-extrabold text-rose-600">
+                      {reworkLogs.length + activeQCAlerts.length}
+                    </span>
+                    <span className="ml-2 text-xs text-slate-500">Cases</span>
+                  </div>
+                  {activeQCAlerts.length > 0 && (
+                    <span className="text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-full animate-pulse">
+                      {activeQCAlerts.length} QC Open
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -1009,9 +1360,13 @@ export default function HomePage() {
                               </div>
                             </td>
                             <td className="py-3 px-4">
-                              {isDone ? (
+                              {jc.status === 'dispatched' ? (
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                  DISPATCHED
+                                </span>
+                              ) : jc.status === 'completed' ? (
                                 <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                  COMPLETED
+                                  FG LINE READY
                                 </span>
                               ) : isDelayed ? (
                                 <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
@@ -1335,7 +1690,7 @@ export default function HomePage() {
                   : ASSEMBLY_LINES
                 ).map((line) => {
                   const isActive = selectedAssemblyLine === line;
-                  const count = jobCards.filter((j) => (j.assemblyLine || j.assembly_line) === line).length;
+                  const count = activeFloorPanels.filter((j) => (j.assemblyLine || j.assembly_line) === line).length;
                   return (
                     <button
                       key={line}
@@ -1358,12 +1713,17 @@ export default function HomePage() {
 
             {/* Line Power Load & Throughput Banner */}
             {(() => {
-              const linePanels = jobCards.filter((j) => (j.assemblyLine || j.assembly_line) === selectedAssemblyLine);
-              const completedCount = linePanels.filter((j) => j.status === 'completed' || j.status === 'dispatched').length;
+              const linePanels = activeFloorPanels.filter((j) => (j.assemblyLine || j.assembly_line) === selectedAssemblyLine);
               const delayedCount = linePanels.filter((j) => j.status === 'delayed').length;
               const inProgressCount = linePanels.filter((j) => j.status === 'in_progress').length;
               const total = linePanels.length;
-              const linePowerPct = total > 0 ? Math.round((completedCount / total) * 100) : 100;
+              const avgProgress =
+                total > 0
+                  ? Math.round(
+                      linePanels.reduce((acc, p) => acc + ((p.current_stage_idx || 0) / PRODUCTION_STAGES.length) * 100, 0) /
+                        total
+                    )
+                  : 100;
 
               return (
                 <div className="bg-white border border-slate-200/90 rounded-2xl p-4 text-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
@@ -1372,37 +1732,65 @@ export default function HomePage() {
                       <Zap className="w-5 h-5 fill-current" />
                     </div>
                     <div>
-                      <h4 className="font-bold text-sm text-slate-900 flex items-center space-x-2">
+                      <h4 className="font-bold text-sm text-slate-900 flex flex-wrap items-center gap-2">
                         <span>{selectedAssemblyLine} Grid Power Load</span>
                         <span className="text-[10px] bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-0.5 rounded-full font-mono font-bold">
-                          {linePowerPct}% LINE ENERGIZED
+                          {avgProgress}% AVG LOAD
                         </span>
                       </h4>
                       <p className="text-xs text-slate-500 font-medium">
-                        {total} Panels Active on Floor • {completedCount} Fully Powered (Done) • {inProgressCount} Under Active Draw
+                        {total} Active on Floor • {inProgressCount} Running • Stage 11 (Send to FG Line) transfers finished panels automatically
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center space-x-4 text-xs font-mono">
-                    <div className="text-right">
+                  <div className="flex items-center space-x-3 text-xs">
+                    <div className="text-right font-mono">
                       <span className="text-slate-400 block text-[10px] uppercase font-bold">Delayed</span>
                       <strong className={delayedCount > 0 ? 'text-amber-600 font-bold' : 'text-slate-400'}>
                         {delayedCount} Panels
                       </strong>
                     </div>
-                    <div className="text-right">
-                      <span className="text-slate-400 block text-[10px] uppercase font-bold">In Flow</span>
-                      <strong className="text-blue-600 font-bold">{inProgressCount} Active</strong>
-                    </div>
+                    <button
+                      onClick={() => setActiveTab('fg-line')}
+                      className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-xl font-bold flex items-center space-x-1.5 transition"
+                    >
+                      <PackageCheck className="w-4 h-4" />
+                      <span>FG Line ({fgPanels.length})</span>
+                    </button>
                   </div>
                 </div>
               );
             })()}
 
+            {/* Live QC Rework Alert Strip inside Assembly Lines */}
+            {activeQCAlerts.filter((a) => a.floor_status === 'qc_alert').length > 0 && (
+              <div className="bg-rose-50 border border-rose-300 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center space-x-3">
+                  <div className="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 animate-pulse">
+                    <AlertTriangle className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-extrabold text-rose-900">
+                      {activeQCAlerts.filter((a) => a.floor_status === 'qc_alert').length} Panel(s) Reverted by QC for Rework!
+                    </h4>
+                    <p className="text-[11px] text-rose-700">
+                      Review defect alerts below or open QC Alerts to fix &amp; send panels back to QC Inspection.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setActiveTab('rework-register')}
+                  className="bg-rose-600 hover:bg-rose-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs shadow-xs transition shrink-0"
+                >
+                  Open QC Alerts ({activeQCAlerts.length}) →
+                </button>
+              </div>
+            )}
+
             {/* Panels in selected line with Inline Electric Current Running Tracker */}
             <div className="space-y-4">
-              {jobCards
+              {activeFloorPanels
                 .filter((j) => (j.assemblyLine || j.assembly_line) === selectedAssemblyLine)
                 .map((jc) => (
                   <div
@@ -1454,18 +1842,335 @@ export default function HomePage() {
                       onOpenWizard={handleOpenWizard}
                       onOpenReport={handleOpenPanelReport}
                       onRefresh={loadAllData}
+                      activeQCAlert={qcAlertMap.get(jc.job_card_no) || null}
+                      onResolveQCAlert={handleOpenResolveQCAlert}
                     />
                   </div>
                 ))}
 
-              {jobCards.filter((j) => (j.assemblyLine || j.assembly_line) === selectedAssemblyLine).length === 0 && (
-                <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-xs text-slate-400">
-                  No panels assigned to {selectedAssemblyLine}.
+              {activeFloorPanels.filter((j) => (j.assemblyLine || j.assembly_line) === selectedAssemblyLine).length === 0 && (
+                <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-xs text-slate-400 space-y-2">
+                  <p>No active in-production panels remaining in {selectedAssemblyLine}.</p>
+                  {fgPanels.length > 0 && (
+                    <button
+                      onClick={() => setActiveTab('fg-line')}
+                      className="text-emerald-600 font-bold hover:underline"
+                    >
+                      View {fgPanels.length} completed panel(s) on FG Line →
+                    </button>
+                  )}
                 </div>
               )}
             </div>
           </section>
         )}
+
+        {/* ================= TAB 3B: FG LINE (READY FOR DISPATCH) ================= */}
+        {activeTab === 'fg-line' && (() => {
+          const filteredFG = fgPanels.filter((jc) => {
+            const q = fgSearch.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              jc.job_card_no.toLowerCase().includes(q) ||
+              jc.product_name.toLowerCase().includes(q) ||
+              (jc.customer_code || '').toLowerCase().includes(q) ||
+              (jc.assemblyLine || jc.assembly_line || '').toLowerCase().includes(q)
+            );
+          });
+          const fgTotalQty = filteredFG.reduce((sum, p) => sum + (Number(p.lot_qty) || 1), 0);
+
+          return (
+            <section className="space-y-4 sm:space-y-5">
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center space-x-3">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center shrink-0">
+                    <PackageCheck className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-base text-slate-900">FG Line — Finished Goods Inspection &amp; Handover</h3>
+                    <p className="text-xs text-slate-500">
+                      Panels that finished Stage 11 (Send to FG Line) • Verify clearance &amp; mark Dispatched
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative w-full sm:w-64">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      placeholder="Search FG panels..."
+                      value={fgSearch}
+                      onChange={(e) => setFgSearch(e.target.value)}
+                      className="w-full pl-9 pr-3 py-1.5 rounded-xl text-xs bg-slate-50 border border-slate-200 text-slate-800 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <button
+                    onClick={() => setActiveTab('dispatched-panels')}
+                    className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center space-x-1.5 transition"
+                  >
+                    <Truck className="w-4 h-4" />
+                    <span>Dispatched ({dispatchedPanels.length})</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+                  <span className="text-[10px] font-bold uppercase text-slate-500">FG Panels Ready</span>
+                  <div className="text-2xl font-extrabold text-emerald-600 mt-1">{filteredFG.length}</div>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+                  <span className="text-[10px] font-bold uppercase text-slate-500">Total FG Lot Qty</span>
+                  <div className="text-2xl font-extrabold text-slate-900 mt-1">{fgTotalQty}</div>
+                </div>
+                <div className="col-span-2 sm:col-span-1 bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+                  <span className="text-[10px] font-bold uppercase text-slate-500">Shipped to Customer</span>
+                  <div className="text-2xl font-extrabold text-indigo-600 mt-1">{dispatchedPanels.length}</div>
+                </div>
+              </div>
+
+              {filteredFG.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center text-xs text-slate-500">
+                  No panels currently waiting on FG Line. Complete Stage 11 (&quot;Send to FG Line&quot;) on Assembly Lines to transfer panels here.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {filteredFG.map((jc) => {
+                    const qcCleared = acceptedFinalSet.has(jc.job_card_no);
+                    const openAlert = qcAlertMap.get(jc.job_card_no);
+                    return (
+                      <div
+                        key={jc.id}
+                        className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col justify-between space-y-3 hover:border-emerald-300 transition"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono font-extrabold text-xs text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-lg border border-blue-200">
+                              {jc.job_card_no}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {openAlert ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200 animate-pulse">
+                                  QC Alert Open
+                                </span>
+                              ) : qcCleared ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">
+                                  ✓ Final QC OK
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                  FG Line
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <h4 className="font-bold text-slate-900 text-sm">{jc.product_name}</h4>
+                          <div className="text-[11px] text-slate-600 space-y-0.5">
+                            <p>
+                              <strong>Line:</strong> {jc.assemblyLine || jc.assembly_line} • <strong>Type:</strong> {jc.panel_type}
+                            </p>
+                            <p>
+                              <strong>Customer:</strong> {jc.customer_code || 'Stock'} • <strong>Lot Qty:</strong> {jc.lot_qty || 1}
+                            </p>
+                            <p>
+                              <strong>FG Transfer Date:</strong> {jc.production_end_date || jc.date}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center space-x-1.5">
+                            <button
+                              onClick={() => handleOpenPanelReport(jc)}
+                              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[11px] font-semibold flex items-center space-x-1"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>Dossier</span>
+                            </button>
+                            <button
+                              onClick={() => handleOpenSticker(jc)}
+                              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[11px] font-semibold"
+                            >
+                              QR
+                            </button>
+                          </div>
+
+                          {(isAdmin || isSupervisor) && (
+                            <button
+                              onClick={() => handleMarkPanelDispatched(jc)}
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-1.5 rounded-xl text-xs shadow-xs transition flex items-center space-x-1.5"
+                            >
+                              <Truck className="w-3.5 h-3.5" />
+                              <span>Mark Dispatched →</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          );
+        })()}
+
+        {/* ================= TAB 3C: DISPATCHED PANELS REGISTRY ================= */}
+        {activeTab === 'dispatched-panels' && (() => {
+          const filteredDispatched = dispatchedPanels.filter((jc) => {
+            const q = dispatchedSearch.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              jc.job_card_no.toLowerCase().includes(q) ||
+              jc.product_name.toLowerCase().includes(q) ||
+              (jc.customer_code || '').toLowerCase().includes(q) ||
+              (jc.assemblyLine || jc.assembly_line || '').toLowerCase().includes(q)
+            );
+          });
+          const totalDispatchedQty = filteredDispatched.reduce((sum, p) => sum + (Number(p.lot_qty) || 1), 0);
+
+          return (
+            <section className="space-y-4 sm:space-y-5">
+              <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center space-x-3">
+                  <div className="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 border border-indigo-200 flex items-center justify-center shrink-0">
+                    <Truck className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-base text-slate-900">Dispatched Panels Archive &amp; Handover Summary</h3>
+                    <p className="text-xs text-slate-500">
+                      Complete record of dispatched electrical panels, customer deliveries, and quantities
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative w-full sm:w-64">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      placeholder="Search dispatched JC, customer..."
+                      value={dispatchedSearch}
+                      onChange={(e) => setDispatchedSearch(e.target.value)}
+                      className="w-full pl-9 pr-3 py-1.5 rounded-xl text-xs bg-slate-50 border border-slate-200 text-slate-800 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  {filteredDispatched.length > 0 && (
+                    <button
+                      onClick={() => {
+                        setBatchReportCards(filteredDispatched);
+                        setIsBatchReportModalOpen(true);
+                      }}
+                      className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold shadow-xs flex items-center space-x-1.5 transition"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Print Dispatched Report</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+                  <span className="text-[10px] font-bold uppercase text-slate-500">Total Dispatched Panels</span>
+                  <div className="text-2xl sm:text-3xl font-extrabold text-indigo-600 mt-1">{filteredDispatched.length}</div>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
+                  <span className="text-[10px] font-bold uppercase text-slate-500">Total Dispatched Qty (Units)</span>
+                  <div className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">{totalDispatchedQty}</div>
+                </div>
+              </div>
+
+              {filteredDispatched.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center text-xs text-slate-500">
+                  No dispatched panels yet. Panels moved from FG Line via &quot;Mark Dispatched&quot; will be permanently logged here.
+                </div>
+              ) : (
+                <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+                  {/* Mobile Cards */}
+                  <div className="md:hidden divide-y divide-slate-100">
+                    {filteredDispatched.map((jc) => (
+                      <div key={jc.id} className="p-4 space-y-2 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono font-extrabold text-blue-600">{jc.job_card_no}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            Dispatched {jc.production_end_date || jc.date}
+                          </span>
+                        </div>
+                        <h4 className="font-bold text-slate-900 text-sm">{jc.product_name}</h4>
+                        <p className="text-slate-600 text-[11px]">
+                          Cust: <strong>{jc.customer_code || 'Stock'}</strong> • Qty: <strong>{jc.lot_qty || 1}</strong> • {jc.assemblyLine || jc.assembly_line}
+                        </p>
+                        <div className="flex items-center space-x-2 pt-1">
+                          <button
+                            onClick={() => handleOpenPanelReport(jc)}
+                            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[11px] font-semibold flex items-center space-x-1"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Print Dossier</span>
+                          </button>
+                          <button
+                            onClick={() => handleOpenSticker(jc)}
+                            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[11px] font-semibold"
+                          >
+                            QR Sticker
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 text-slate-500 uppercase font-bold text-[11px] border-b border-slate-200">
+                          <th className="py-3 px-4">Job Card No</th>
+                          <th className="py-3 px-4">Panel / Product</th>
+                          <th className="py-3 px-4">Customer</th>
+                          <th className="py-3 px-4">Line</th>
+                          <th className="py-3 px-4">Qty</th>
+                          <th className="py-3 px-4">Dispatched Date</th>
+                          <th className="py-3 px-4 text-right">Records</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-slate-700">
+                        {filteredDispatched.map((jc) => (
+                          <tr key={jc.id} className="hover:bg-slate-50/70 transition">
+                            <td className="py-3 px-4 font-mono font-bold text-blue-600">{jc.job_card_no}</td>
+                            <td className="py-3 px-4 font-bold text-slate-900">{jc.product_name}</td>
+                            <td className="py-3 px-4">{jc.customer_code || 'Stock'}</td>
+                            <td className="py-3 px-4">{jc.assemblyLine || jc.assembly_line}</td>
+                            <td className="py-3 px-4 font-bold text-slate-900">{jc.lot_qty || 1}</td>
+                            <td className="py-3 px-4 whitespace-nowrap font-semibold text-indigo-700">
+                              {jc.production_end_date || jc.date}
+                            </td>
+                            <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                              <button
+                                onClick={() => handleOpenPanelReport(jc)}
+                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold inline-flex items-center space-x-1"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>Dossier</span>
+                              </button>
+                              <button
+                                onClick={() => handleOpenSticker(jc)}
+                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold"
+                              >
+                                QR
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </section>
+          );
+        })()}
 
         {/* ================= TAB 4: AUDIT TRAIL ================= */}
         {activeTab === 'audit-trail' && (
@@ -1503,9 +2208,110 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* ================= TAB 5: REWORK REGISTER ================= */}
+        {/* ================= TAB 5: QC ALERTS & REWORK REGISTER ================= */}
         {activeTab === 'rework-register' && (
-          <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+          <section className="space-y-4 sm:space-y-5">
+            {/* Bidirectional QC Rework & Rejection Notification Queue */}
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                <div className="flex items-center space-x-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center shrink-0">
+                    <Bell className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-base text-slate-900">
+                      QC Rework &amp; Rejection Alerts ({activeQCAlerts.length})
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Defects reverted from QC Inspection • Fix on Assembly Floor &amp; send back for QC Approval
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {activeQCAlerts.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl bg-slate-50/50">
+                  No open QC Alerts right now. All reverted defects have been fixed and approved by QC.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {activeQCAlerts.map((rw) => {
+                    const isSentToQC = rw.floor_status === 'sent_to_qc';
+                    return (
+                      <div
+                        key={rw.id}
+                        className={`rounded-2xl p-4 border space-y-2.5 text-xs ${
+                          isSentToQC
+                            ? 'bg-indigo-50/50 border-indigo-200'
+                            : 'bg-rose-50/50 border-rose-200'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center space-x-2">
+                            {rw.job_card_no && (
+                              <span className="font-mono font-extrabold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                                {rw.job_card_no}
+                              </span>
+                            )}
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-bold text-[10px] border ${
+                                rw.defect_type === 'Rejected'
+                                  ? 'bg-rose-100 text-rose-700 border-rose-300'
+                                  : 'bg-amber-100 text-amber-800 border-amber-300'
+                              }`}
+                            >
+                              {rw.defect_type}
+                            </span>
+                          </div>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] border ${
+                              isSentToQC
+                                ? 'bg-indigo-100 text-indigo-800 border-indigo-300'
+                                : 'bg-rose-600 text-white border-rose-700 animate-pulse'
+                            }`}
+                          >
+                            {isSentToQC ? 'Sent to QC • Awaiting Approval' : 'QC Alert • Action Needed'}
+                          </span>
+                        </div>
+
+                        <div>
+                          <h4 className="font-bold text-slate-900 text-sm">{rw.item_name}</h4>
+                          <p className="text-[11px] text-slate-500">
+                            Defect Stage: <strong>{rw.stage}</strong> • Qty: <strong>{rw.qty}</strong> • Reported: {rw.issue_date}
+                          </p>
+                          <p className="font-semibold text-rose-700 mt-1">{rw.reason}</p>
+                          {rw.root_cause && (
+                            <p className="text-[11px] text-slate-600 mt-0.5">
+                              <strong>Root Cause:</strong> {rw.root_cause}
+                            </p>
+                          )}
+                          {rw.action_taken && (
+                            <p className="text-[11px] text-indigo-700 mt-1 font-medium">
+                              <strong>Production Fix:</strong> {rw.action_taken}
+                              {rw.floor_fixed_by ? ` — by ${rw.floor_fixed_by}` : ''}
+                            </p>
+                          )}
+                        </div>
+
+                        {!isSentToQC && (
+                          <div className="pt-2 border-t border-rose-200/70 flex justify-end">
+                            <button
+                              onClick={() => handleOpenResolveQCAlert(rw)}
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-1.5 rounded-xl text-xs shadow-xs transition flex items-center space-x-1.5"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>Mark Corrected &amp; Send Back to QC →</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3 className="font-bold text-base text-slate-900">Rework & Rejection Register</h3>
@@ -1551,6 +2357,7 @@ export default function HomePage() {
                   )}
                 </tbody>
               </table>
+            </div>
             </div>
           </section>
         )}
@@ -2009,6 +2816,80 @@ export default function HomePage() {
         onSuccess={loadAllData}
         initialTab={importExportTab}
       />
+
+      {/* 10. Production Fix & Send Back to QC Modal */}
+      {resolvingQCAlert && (
+        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div>
+                <h3 className="font-bold text-base text-slate-900">Fix Defect &amp; Send Back to QC</h3>
+                <p className="text-[11px] text-slate-500">
+                  {resolvingQCAlert.job_card_no || resolvingQCAlert.item_name} • {resolvingQCAlert.stage}
+                </p>
+              </div>
+              <button
+                onClick={() => setResolvingQCAlert(null)}
+                className="text-slate-400 hover:text-slate-700 p-1"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs space-y-1">
+              <span className="font-bold text-rose-800 uppercase text-[10px]">QC Defect Reason:</span>
+              <p className="font-semibold text-rose-900">{resolvingQCAlert.reason}</p>
+            </div>
+
+            <form onSubmit={handleSubmitQCFix} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Corrective Action Taken on Floor *
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={qcFixActionText}
+                  onChange={(e) => setQcFixActionText(e.target.value)}
+                  placeholder="Describe what was tightened, replaced, rewired or corrected..."
+                  className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-sm text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Notes for QC Inspector (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={qcFixNotesText}
+                  onChange={(e) => setQcFixNotesText(e.target.value)}
+                  placeholder="Ready on bay / re-test requested..."
+                  className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div className="flex justify-end space-x-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setResolvingQCAlert(null)}
+                  className="px-4 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingQCFix}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold shadow flex items-center space-x-1.5"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{isSubmittingQCFix ? 'Sending...' : 'Send Back to QC'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -211,14 +211,26 @@ export const stageLogService = {
       throw stageErr;
     }
 
-    const nextIndex = stageIndex + 1;
-    const isAllComplete = nextIndex >= PRODUCTION_STAGES.length;
+    // Advance JobCard to first remaining incomplete stage, or move to FG Line when all 11 complete
+    const { data: allStages } = await supabase
+      .from('stage_logs')
+      .select('stage_index, stage_name, status')
+      .eq('job_card_id', jobCardId)
+      .order('stage_index', { ascending: true });
+
+    const nextIncomplete = (allStages || []).find((s: any) => s.status !== 'completed');
+    const isAllComplete = allStages && allStages.length > 0 ? !nextIncomplete : stageIndex + 1 >= PRODUCTION_STAGES.length;
+    const nextIndex = isAllComplete
+      ? PRODUCTION_STAGES.length
+      : nextIncomplete
+      ? nextIncomplete.stage_index
+      : stageIndex + 1;
 
     if (isAllComplete) {
       await supabase
         .from('job_cards')
         .update({
-          current_stage: 'Dispatched (Completed)',
+          current_stage: 'FG Line (Ready for Dispatch)',
           current_stage_idx: PRODUCTION_STAGES.length - 1,
           status: 'completed',
           production_end_date: dateStr,
@@ -226,7 +238,7 @@ export const stageLogService = {
         })
         .eq('id', jobCardId);
     } else {
-      const nextStageName = PRODUCTION_STAGES[nextIndex].name;
+      const nextStageName = nextIncomplete ? nextIncomplete.stage_name : PRODUCTION_STAGES[nextIndex].name;
       await supabase
         .from('job_cards')
         .update({

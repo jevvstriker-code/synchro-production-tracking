@@ -244,8 +244,9 @@ export function QCItemWizardModal({
       panelSrNo: serialNo || checklist.panelSrNo,
       vendorName: checklist.vendorName || teamVendor,
       inspectorName: checklist.inspectorName || defaultInspectorName,
+      remarks: remarks.trim() || checklist.remarks || '',
     }),
-    [checklist, client, inOut, qty, itemName, serialNo, teamVendor, defaultInspectorName]
+    [checklist, client, inOut, qty, itemName, serialNo, teamVendor, defaultInspectorName, remarks]
   );
 
   // Summary counts from checklist

@@ -156,14 +156,14 @@ export function DrilldownModal({
                         <td className="p-3 text-slate-500">{q.remarks || '-'}</td>
                         {(onPrintChecklist || onEditRecord) && (
                           <td className="p-3 text-right whitespace-nowrap space-x-1">
-                            {onPrintChecklist && (
+                            {onPrintChecklist && q.stage === 'Final QC' && (
                               <button
                                 type="button"
                                 onClick={() => onPrintChecklist(q)}
                                 className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold inline-flex items-center space-x-1"
                               >
                                 <Printer className="w-3 h-3" />
-                                <span>Print</span>
+                                <span>Print F-QC-04</span>
                               </button>
                             )}
                             {onEditRecord && (
