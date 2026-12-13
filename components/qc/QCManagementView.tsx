@@ -496,6 +496,26 @@ export function QCManagementView() {
     );
   });
 
+  const openLogDrilldown = (log: NonNullable<typeof metrics>['logs'][number]) => {
+    setDrilldownTitle(`Log: ${log.entry_date} by ${log.employee_name}`);
+    setDrilldownType('qc');
+    setDrilldownItems(
+      (log.qc_records || []).map((q) => ({
+        ...q,
+        log_date: log.entry_date,
+        employee_name: log.employee_name,
+      }))
+    );
+    setIsDrilldownOpen(true);
+  };
+
+  const handleDeleteLog = async (log: NonNullable<typeof metrics>['logs'][number]) => {
+    if (confirm(`Delete QC log from ${log.entry_date}?`)) {
+      await qcService.deleteLog(log.id);
+      loadData();
+    }
+  };
+
   return (
     <div className="w-full max-w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-8 space-y-4 sm:space-y-5 animate-in fade-in overflow-x-hidden">
       {/* Top Header Bar */}
@@ -803,17 +823,93 @@ export function QCManagementView() {
 
           {/* Recent QC Inspection Logs */}
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200/90 overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50">
-              <div>
+            <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50/50">
+              <div className="min-w-0">
                 <h3 className="font-bold text-slate-900 text-sm sm:text-base">QC Inspection Log History</h3>
                 <p className="text-xs text-slate-500">All registered shop floor quality inspection dossiers</p>
               </div>
-              <span className="text-xs text-slate-600 font-semibold bg-white border border-slate-200 px-3 py-1 rounded-xl shadow-2xs">
+              <span className="text-xs text-slate-600 font-semibold bg-white border border-slate-200 px-3 py-1 rounded-xl shadow-2xs whitespace-nowrap shrink-0">
                 Showing {metrics?.logs.length || 0} Logs
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Card View (< md) */}
+            <div className="md:hidden p-3 space-y-2.5">
+              {!metrics || metrics.logs.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-500 border border-slate-200 rounded-xl">
+                  No inspection logs recorded for this period.
+                </div>
+              ) : (
+                metrics.logs.map((log) => {
+                  const totalQty = (log.qc_records || []).reduce((acc, q) => acc + (q.qty || 1), 0);
+                  const defectQty = (log.reworks || []).reduce((acc, r) => acc + (r.qty || 1), 0);
+
+                  return (
+                    <div
+                      key={log.id}
+                      className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50/50 space-y-2.5 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-slate-900 text-sm whitespace-nowrap">
+                              {log.entry_date}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${
+                                log.is_weekly
+                                  ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                  : 'bg-blue-50 text-blue-700 border-blue-200'
+                              }`}
+                            >
+                              {log.is_weekly ? 'Weekly Summary' : 'Daily Floor Log'}
+                            </span>
+                          </div>
+                          <p className="font-semibold text-slate-800 mt-1 truncate">{log.employee_name}</p>
+                          <p className="text-[11px] text-slate-500 truncate">{log.department}</p>
+                        </div>
+
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] border whitespace-nowrap shrink-0 ${
+                            defectQty > 0
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          }`}
+                        >
+                          {defectQty} Defects
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-200/80 gap-2">
+                        <span className="font-semibold text-blue-600 whitespace-nowrap">
+                          {totalQty} Panels / Items
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => openLogDrilldown(log)}
+                            className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl font-semibold transition whitespace-nowrap"
+                          >
+                            View Items
+                          </button>
+                          {(isAdmin || isDeveloper) && (
+                            <button
+                              onClick={() => handleDeleteLog(log)}
+                              className="p-1.5 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded-xl border border-transparent hover:border-rose-200 transition"
+                              title="Delete Log"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Desktop Table View (>= md) */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 text-slate-500 text-[11px] font-bold uppercase tracking-wider border-b border-slate-200">
@@ -842,9 +938,9 @@ export function QCManagementView() {
                           <td className="p-3.5 font-semibold text-slate-900 whitespace-nowrap">
                             {log.entry_date}
                           </td>
-                          <td className="p-3.5">
+                          <td className="p-3.5 whitespace-nowrap">
                             <span
-                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold border whitespace-nowrap ${
                                 log.is_weekly
                                   ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
                                   : 'bg-blue-50 text-blue-700 border-blue-200'
@@ -857,12 +953,12 @@ export function QCManagementView() {
                             <span className="font-semibold text-slate-800">{log.employee_name}</span>
                             <span className="text-[10px] text-slate-400 block">{log.department}</span>
                           </td>
-                          <td className="p-3.5 font-semibold text-blue-600">
+                          <td className="p-3.5 font-semibold text-blue-600 whitespace-nowrap">
                             {totalQty} Panels / Items
                           </td>
-                          <td className="p-3.5">
+                          <td className="p-3.5 whitespace-nowrap">
                             <span
-                              className={`px-2 py-0.5 rounded-full font-bold text-[10px] border ${
+                              className={`px-2 py-0.5 rounded-full font-bold text-[10px] border whitespace-nowrap ${
                                 defectQty > 0
                                   ? 'bg-rose-50 text-rose-700 border-rose-200'
                                   : 'bg-emerald-50 text-emerald-700 border-emerald-200'
@@ -871,32 +967,16 @@ export function QCManagementView() {
                               {defectQty} Defects
                             </span>
                           </td>
-                          <td className="p-3.5 text-right space-x-2">
+                          <td className="p-3.5 text-right space-x-2 whitespace-nowrap">
                             <button
-                              onClick={() => {
-                                setDrilldownTitle(`Log: ${log.entry_date} by ${log.employee_name}`);
-                                setDrilldownType('qc');
-                                setDrilldownItems(
-                                  (log.qc_records || []).map((q) => ({
-                                    ...q,
-                                    log_date: log.entry_date,
-                                    employee_name: log.employee_name,
-                                  }))
-                                );
-                                setIsDrilldownOpen(true);
-                              }}
+                              onClick={() => openLogDrilldown(log)}
                               className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg font-semibold transition"
                             >
                               View Items
                             </button>
                             {(isAdmin || isDeveloper) && (
                               <button
-                                onClick={async () => {
-                                  if (confirm(`Delete QC log from ${log.entry_date}?`)) {
-                                    await qcService.deleteLog(log.id);
-                                    loadData();
-                                  }
-                                }}
+                                onClick={() => handleDeleteLog(log)}
                                 className="p-1 hover:bg-rose-50 text-slate-400 hover:text-rose-600 rounded transition"
                                 title="Delete Log"
                               >

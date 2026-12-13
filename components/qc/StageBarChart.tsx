@@ -82,7 +82,7 @@ export function StageBarChart({ data, onSelectStage }: StageBarChartProps) {
           },
           y: {
             beginAtZero: true,
-            ticks: { color: isDark ? '#cbd5e1' : '#64748b', stepSize: 1 },
+            ticks: { color: isDark ? '#cbd5e1' : '#64748b', precision: 0, maxTicksLimit: 6 },
             grid: { color: isDark ? 'rgba(255,255,255,0.08)' : '#f1f5f9' },
           },
         },
