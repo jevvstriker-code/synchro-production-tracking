@@ -425,16 +425,16 @@ export function MasterDashboardView({
           : 'radial-gradient(circle at 1px 1px, rgba(100,116,139,0.14) 1px, transparent 0)',
         backgroundSize: '20px 20px',
       }}
-      className={`w-full max-w-full px-3 sm:px-5 lg:px-7 py-4 sm:py-5 pb-24 md:pb-8 overflow-x-hidden ${
+      className={`w-full max-w-full px-3 sm:px-4 lg:px-5 py-2.5 sm:py-3 pb-24 lg:pb-3 overflow-x-hidden flex flex-col gap-2 ${
         isFullscreen
           ? isDark
-            ? 'min-h-screen bg-slate-950 overflow-y-auto'
-            : 'min-h-screen bg-slate-200 overflow-y-auto'
-          : ''
+            ? 'lg:h-screen lg:overflow-hidden bg-slate-950'
+            : 'lg:h-screen lg:overflow-hidden bg-slate-200'
+          : 'lg:h-[calc(100vh-4.25rem)] lg:overflow-hidden'
       }`}
     >
       {/* ==================== TOP SWITCHGEAR CONTROL & DATE BAR ==================== */}
-      <div className={`rounded-2xl p-3 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 relative ${panelBox}`}>
+      <div className={`rounded-xl p-2.5 sm:p-3 flex flex-col xl:flex-row xl:items-center justify-between gap-2 relative shrink-0 ${panelBox}`}>
         <div className="flex items-center justify-between sm:justify-start gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-slate-950 border-2 border-amber-500/60 flex items-center justify-center shadow-md shrink-0">
@@ -543,9 +543,9 @@ export function MasterDashboardView({
         </div>
       </div>
 
-      {/* ==================== TOP BUSBAR CONNECTOR RAIL (FROM CENTER SYNCHRO TO POWER & CONTROL PANELS) ==================== */}
-      <div className="hidden lg:block pointer-events-none my-0">
-        <svg className="w-full h-14 block" viewBox="0 0 1200 56" preserveAspectRatio="none">
+      {/* ==================== TOP BUSBAR CONNECTOR RAIL ==================== */}
+      <div className="hidden lg:block pointer-events-none shrink-0">
+        <svg className="w-full h-7 block" viewBox="0 0 1200 56" preserveAspectRatio="none">
           {/* Center Incomer Drop from Top Bar */}
           <line x1="600" y1="0" x2="600" y2="28" stroke="#3b82f6" strokeWidth="6" strokeDasharray="8 5">
             <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
@@ -587,29 +587,29 @@ export function MasterDashboardView({
       </div>
 
       {/* ==================== 3-COLUMN ELECTRICAL PANEL MIMIC GRID ==================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch relative mt-2 lg:mt-0">
-        {/* ================= LEFT PANEL: POWER SYSTEM (PRODUCTION) ================= */}
-        <div className="lg:col-span-4 flex flex-col gap-3 order-2 lg:order-1 relative">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch relative mt-1 lg:mt-0 lg:flex-1 lg:min-h-0">
+        {/* ================= LEFT PANEL: PRODUCTION BUS ================= */}
+        <div className="lg:col-span-4 flex flex-col gap-1.5 order-2 lg:order-1 relative min-h-0">
           {/* Top Terminal Block Lug */}
-          <div className="hidden lg:flex justify-center -mt-2 mb-0 pointer-events-none">
+          <div className="hidden lg:flex justify-center -mt-1.5 mb-0 pointer-events-none shrink-0">
             <span className="px-3 py-0.5 rounded-t-md bg-amber-500 text-slate-950 font-mono text-[9px] font-black tracking-widest shadow">
-              INCOMER • R-Y-B POWER BUS
+              INCOMER • R-Y-B PRODUCTION BUS
             </span>
           </div>
 
-          <div className={`rounded-2xl p-3.5 relative overflow-hidden flex-1 flex flex-col justify-between ${panelBox}`}>
+          <div className={`rounded-2xl p-3 relative overflow-hidden flex-1 flex flex-col justify-between min-h-0 ${panelBox}`}>
             <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-red-500 via-amber-500 to-blue-600" />
             <div>
-              <div className="flex items-center justify-between pt-1">
+              <div className="flex items-center justify-between pt-0.5">
                 <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-500">
+                  <span className="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-500">
                     <Zap className="w-4 h-4" />
                   </span>
                   <div>
-                    <span className="text-[10px] font-mono font-black uppercase tracking-widest text-amber-500 block">
-                      POWER SYSTEM • 415V BUS
+                    <span className="text-[9px] font-mono font-black uppercase tracking-widest text-amber-500 block">
+                      PRODUCTION BUS • 415V
                     </span>
-                    <h2 className="text-sm font-extrabold">Production &amp; Assembly Feeders</h2>
+                    <h2 className="text-xs sm:text-sm font-extrabold">Assembly &amp; Dispatch Feeders</h2>
                   </div>
                 </div>
                 <button
@@ -668,7 +668,7 @@ export function MasterDashboardView({
                 </div>
                 <span className="text-[10px] font-mono font-bold text-slate-500">{prodStats.lineFeeders.length} BREAKERS</span>
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-1 max-h-[120px] lg:overflow-y-auto pr-0.5">
                 {prodStats.lineFeeders.map((line) => {
                   const pct = line.total > 0 ? Math.round((line.active / Math.max(prodStats.activeFloor.length, 1)) * 100) : 0;
                   return (
@@ -719,14 +719,14 @@ export function MasterDashboardView({
         </div>
 
         {/* ================= CENTER PANEL: SYNCHRO MAIN INCOMER ACB & MASTER BUS ================= */}
-        <div className="lg:col-span-4 flex flex-col gap-3 order-1 lg:order-2 relative">
-          <div className="hidden lg:flex justify-center -mt-2 mb-0 pointer-events-none">
+        <div className="lg:col-span-4 flex flex-col gap-1.5 order-1 lg:order-2 relative min-h-0">
+          <div className="hidden lg:flex justify-center -mt-1.5 mb-0 pointer-events-none shrink-0">
             <span className="px-3 py-0.5 rounded-t-md bg-blue-600 text-white font-mono text-[9px] font-black tracking-widest shadow">
               MAIN ACB INCOMER • 415V 3-PHASE
             </span>
           </div>
 
-          <div className={`rounded-2xl border-2 border-blue-500/60 p-5 flex flex-col items-center justify-center text-center relative overflow-hidden flex-1 ${panelBox}`}>
+          <div className={`rounded-2xl border-2 border-blue-500/60 p-3 sm:p-4 flex flex-col items-center justify-center text-center relative overflow-hidden flex-1 min-h-0 ${panelBox}`}>
             {/* Internal Busbar Mimic Lines */}
             <svg className="hidden lg:block absolute inset-0 w-full h-full pointer-events-none opacity-40" viewBox="0 0 400 340" preserveAspectRatio="none">
               <line x1="0" y1="170" x2="115" y2="170" stroke="#f59e0b" strokeWidth="5" strokeDasharray="10 6">
@@ -754,27 +754,27 @@ export function MasterDashboardView({
             </div>
 
             {/* Center Synchro Logo Switchgear Bezel */}
-            <div className="relative z-10 w-28 h-28 sm:w-32 sm:h-32 rounded-2xl bg-white p-3 shadow-xl border-4 border-slate-700 flex items-center justify-center mb-3">
+            <div className="relative z-10 w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-white p-2.5 shadow-xl border-4 border-slate-700 flex items-center justify-center mb-2">
               <div className="absolute -inset-2 rounded-3xl border-2 border-dashed border-blue-500/50 animate-pulse pointer-events-none" />
               <Image
                 src="/synchro-logo.png"
                 alt="Synchro Electricals"
-                width={112}
-                height={112}
+                width={88}
+                height={88}
                 className="object-contain"
                 priority
               />
             </div>
 
-            <h2 className="text-base sm:text-xl font-black tracking-wider font-mono uppercase relative z-10">
+            <h2 className="text-sm sm:text-base font-black tracking-wider font-mono uppercase relative z-10">
               SYNCHRO ELECTRICALS
             </h2>
-            <p className="text-[11px] text-slate-500 font-mono font-bold relative z-10">
-              POWER SYSTEM &amp; CONTROL SYSTEM BUS
+            <p className="text-[10px] text-slate-500 font-mono font-bold relative z-10">
+              PRODUCTION &amp; QUALITY BUSBAR HUB
             </p>
 
             {/* 4 Digital Panel Meters */}
-            <div className="grid grid-cols-2 gap-2 w-full mt-4 relative z-10">
+            <div className="grid grid-cols-2 gap-1.5 w-full mt-2.5 relative z-10">
               <div className={`p-2.5 rounded-xl ${meterReadout}`}>
                 <span className="text-[9px] font-mono font-bold uppercase text-slate-500 block">TOTAL PANELS</span>
                 <span className="text-lg font-mono font-black text-blue-500">{prodStats.totalPanels}</span>
@@ -803,27 +803,27 @@ export function MasterDashboardView({
           </div>
         </div>
 
-        {/* ================= RIGHT PANEL: CONTROL SYSTEM (QC & RELAYS) ================= */}
-        <div className="lg:col-span-4 flex flex-col gap-3 order-3 relative">
-          <div className="hidden lg:flex justify-center -mt-2 mb-0 pointer-events-none">
+        {/* ================= RIGHT PANEL: QUALITY & INTERLOCK BUS ================= */}
+        <div className="lg:col-span-4 flex flex-col gap-1.5 order-3 relative min-h-0">
+          <div className="hidden lg:flex justify-center -mt-1.5 mb-0 pointer-events-none shrink-0">
             <span className="px-3 py-0.5 rounded-t-md bg-cyan-500 text-slate-950 font-mono text-[9px] font-black tracking-widest shadow">
-              CONTROL • 24V DC RELAY BUS
+              QUALITY • 24V RELAY BUS
             </span>
           </div>
 
-          <div className={`rounded-2xl p-3.5 relative overflow-hidden flex-1 flex flex-col justify-between ${panelBox}`}>
+          <div className={`rounded-2xl p-3 relative overflow-hidden flex-1 flex flex-col justify-between min-h-0 ${panelBox}`}>
             <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-cyan-500 via-violet-500 to-rose-500" />
             <div>
-              <div className="flex items-center justify-between pt-1">
+              <div className="flex items-center justify-between pt-0.5">
                 <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-lg bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-500">
+                  <span className="w-7 h-7 rounded-lg bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-500">
                     <Microscope className="w-4 h-4" />
                   </span>
                   <div>
-                    <span className="text-[10px] font-mono font-black uppercase tracking-widest text-cyan-500 block">
-                      CONTROL SYSTEM • 24V BUS
+                    <span className="text-[9px] font-mono font-black uppercase tracking-widest text-cyan-500 block">
+                      QUALITY BUS • 24V RELAY
                     </span>
-                    <h2 className="text-sm font-extrabold">QC Protection &amp; Interlocks</h2>
+                    <h2 className="text-xs sm:text-sm font-extrabold">QC Protection &amp; Interlocks</h2>
                   </div>
                 </div>
                 <button
@@ -954,8 +954,8 @@ export function MasterDashboardView({
       </div>
 
       {/* ==================== DASHED BUSBAR DROPS FROM TOP 3 PANELS -> PROCESS TARGET PANEL ==================== */}
-      <div className="hidden lg:block pointer-events-none my-0">
-        <svg className="w-full h-12 block" viewBox="0 0 1200 48" preserveAspectRatio="none">
+      <div className="hidden lg:block pointer-events-none shrink-0">
+        <svg className="w-full h-5 block" viewBox="0 0 1200 48" preserveAspectRatio="none">
           {/* Drops from Left, Center, Right panels */}
           <line x1="190" y1="0" x2="190" y2="24" stroke="#f59e0b" strokeWidth="4" strokeDasharray="8 5">
             <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
@@ -977,9 +977,9 @@ export function MasterDashboardView({
       </div>
 
       {/* ==================== TARGET VS ACTUAL PRODUCTION (BY PROCESS) PANEL ==================== */}
-      <div className={`rounded-2xl border-2 border-emerald-500/50 p-4 relative overflow-hidden mt-3 lg:mt-0 ${panelBox}`}>
-        <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-amber-500 via-emerald-500 to-cyan-500" />
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3 pt-1">
+      <div className={`rounded-2xl border-2 border-emerald-500/50 p-2.5 sm:p-3 relative overflow-hidden mt-2 lg:mt-0 shrink-0 ${panelBox}`}>
+        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 via-emerald-500 to-cyan-500" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2 pt-0.5">
           <div className="flex items-center gap-2.5">
             <span className="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-500 shrink-0">
               <Target className="w-5 h-5" />
@@ -1013,7 +1013,7 @@ export function MasterDashboardView({
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 xl:grid-cols-11 gap-1.5">
           {processTargetRows.rows.map((row) => {
             const statusColor =
               row.pct >= 100
@@ -1025,29 +1025,28 @@ export function MasterDashboardView({
               row.pct >= 100 ? 'bg-emerald-500' : row.pct >= 60 ? 'bg-amber-500' : 'bg-rose-500';
 
             return (
-              <div key={row.idx} className={`p-3 rounded-xl space-y-2 ${meterReadout}`}>
-                <div className="flex items-start justify-between gap-2">
+              <div key={row.idx} className={`p-2 rounded-lg space-y-1 ${meterReadout}`}>
+                <div className="flex items-start justify-between gap-1">
                   <div className="min-w-0">
-                    <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">
-                      FEEDER {String(row.idx + 1).padStart(2, '0')}
+                    <span className="text-[8px] font-mono font-bold text-slate-500 uppercase block">
+                      F{String(row.idx + 1).padStart(2, '0')}
                     </span>
-                    <h4 className="text-xs font-extrabold truncate">{row.name}</h4>
+                    <h4 className="text-[10px] font-extrabold truncate" title={row.name}>{row.name}</h4>
                   </div>
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-black border shrink-0 ${statusColor}`}>
+                  <span className={`px-1.5 py-0.2 rounded text-[9px] font-mono font-black border shrink-0 ${statusColor}`}>
                     {row.pct}%
                   </span>
                 </div>
 
-                <div className="flex items-baseline justify-between text-xs font-mono">
+                <div className="flex items-baseline justify-between text-[10px] font-mono">
                   <div>
-                    <span className="text-slate-500">ACT: </span>
-                    <span className="text-base font-black text-blue-500">{row.actual}</span>
-                    <span className="text-slate-400 font-bold"> / {row.target}</span>
+                    <span className="text-sm font-black text-blue-500">{row.actual}</span>
+                    <span className="text-slate-400 font-bold">/{row.target}</span>
                   </div>
-                  <span className="text-[10px] font-bold text-slate-500">{row.wip} WIP</span>
+                  <span className="text-[9px] font-bold text-slate-500">{row.wip}W</span>
                 </div>
 
-                <div className="w-full h-2 rounded-full bg-slate-300/40 overflow-hidden">
+                <div className="w-full h-1.5 rounded-full bg-slate-300/40 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${barColor}`}
                     style={{ width: `${Math.min(100, Math.max(4, row.pct))}%` }}
@@ -1060,8 +1059,8 @@ export function MasterDashboardView({
       </div>
 
       {/* ==================== DASHED OUTGOING BUS DROPS -> BOTTOM TELEMETRY TABLES ==================== */}
-      <div className="hidden lg:block pointer-events-none my-0">
-        <svg className="w-full h-11 block" viewBox="0 0 1200 44" preserveAspectRatio="none">
+      <div className="hidden lg:block pointer-events-none shrink-0">
+        <svg className="w-full h-5 block" viewBox="0 0 1200 44" preserveAspectRatio="none">
           <line x1="300" y1="0" x2="300" y2="44" stroke="#f59e0b" strokeWidth="4" strokeDasharray="8 5">
             <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
           </line>
@@ -1074,20 +1073,20 @@ export function MasterDashboardView({
       </div>
 
       {/* ==================== BOTTOM LIVE SYSTEM FEED TABLES ==================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-3 lg:mt-0">
-        {/* Power System Live Feed */}
-        <div className={`rounded-2xl p-4 ${panelBox}`}>
-          <div className="flex items-center justify-between mb-3">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 mt-2 lg:mt-0 shrink-0">
+        {/* Active Shop Floor Feed */}
+        <div className={`rounded-2xl p-3 ${panelBox}`}>
+          <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
               <Activity className="w-4 h-4 text-amber-500" />
-              <h3 className="text-xs sm:text-sm font-mono font-black uppercase tracking-wider">
-                POWER SYSTEM FEED • ACTIVE FLOOR PANELS
+              <h3 className="text-xs font-mono font-black uppercase tracking-wider">
+                ACTIVE SHOP FLOOR FEED
               </h3>
             </div>
             <span className="text-[11px] font-mono font-black text-blue-500">{prodStats.activeFloor.length} LIVE</span>
           </div>
 
-          <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+          <div className="space-y-1.5 max-h-[125px] overflow-y-auto pr-1">
             {prodStats.activeFloor.length === 0 ? (
               <p className="text-xs font-mono text-slate-500 py-6 text-center">NO ACTIVE FLOOR PANELS IN PERIOD</p>
             ) : (
@@ -1129,19 +1128,19 @@ export function MasterDashboardView({
           </div>
         </div>
 
-        {/* Control System Live Signal */}
-        <div className={`rounded-2xl p-4 ${panelBox}`}>
-          <div className="flex items-center justify-between mb-3">
+        {/* Latest QC Inspections Feed */}
+        <div className={`rounded-2xl p-3 ${panelBox}`}>
+          <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
               <Gauge className="w-4 h-4 text-cyan-500" />
-              <h3 className="text-xs sm:text-sm font-mono font-black uppercase tracking-wider">
-                CONTROL SYSTEM SIGNAL • LATEST QC LOGS
+              <h3 className="text-xs font-mono font-black uppercase tracking-wider">
+                LATEST QC INSPECTIONS FEED
               </h3>
             </div>
             <span className="text-[11px] font-mono font-black text-cyan-500">{latestQCRecords.length} RECENT</span>
           </div>
 
-          <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+          <div className="space-y-1.5 max-h-[125px] overflow-y-auto pr-1">
             {latestQCRecords.length === 0 ? (
               <p className="text-xs font-mono text-slate-500 py-6 text-center">NO QC RECORDS IN SELECTED PERIOD</p>
             ) : (
