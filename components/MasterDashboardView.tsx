@@ -630,7 +630,7 @@ export function MasterDashboardView({
                   </span>
                 </div>
                 <div className={`p-2.5 rounded-xl ${meterReadout}`}>
-                  <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">TRIP / HOLD</span>
+                  <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">DELAYED / HOLD</span>
                   <span className={`text-xl font-mono font-black ${prodStats.delayed.length > 0 ? 'text-rose-500' : 'text-emerald-500'}`}>
                     {prodStats.delayed.length}
                   </span>
@@ -659,14 +659,14 @@ export function MasterDashboardView({
               </div>
             </div>
 
-            {/* Assembly Line MCCB Circuit Breakers */}
+            {/* Assembly Lines Overview */}
             <div className="mt-3 pt-3 border-t border-slate-300/60">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5 text-amber-500" />
-                  <h3 className="text-[11px] font-mono font-black uppercase tracking-wider">MCCB Line Breakers</h3>
+                  <h3 className="text-[11px] font-mono font-black uppercase tracking-wider">Assembly Lines</h3>
                 </div>
-                <span className="text-[10px] font-mono font-bold text-slate-500">{prodStats.lineFeeders.length} BREAKERS</span>
+                <span className="text-[10px] font-mono font-bold text-slate-500">{prodStats.lineFeeders.length} LINES</span>
               </div>
               <div className="space-y-1 max-h-[120px] lg:overflow-y-auto pr-0.5">
                 {prodStats.lineFeeders.map((line) => {
@@ -698,7 +698,7 @@ export function MasterDashboardView({
                           )}
                           {line.delayed > 0 && (
                             <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-500 font-black">
-                              {line.delayed} TRIP
+                              {line.delayed} DELAYED
                             </span>
                           )}
                           <span className="font-black text-blue-500">{line.active}</span>
@@ -790,7 +790,7 @@ export function MasterDashboardView({
                 <span className="text-lg font-mono font-black text-emerald-500">{qcStats.passRate}%</span>
               </div>
               <div className={`p-2.5 rounded-xl ${meterReadout}`}>
-                <span className="text-[9px] font-mono font-bold uppercase text-slate-500 block">SYSTEM TRIPS</span>
+                <span className="text-[9px] font-mono font-bold uppercase text-slate-500 block">ACTIVE ALERTS</span>
                 <span
                   className={`text-lg font-mono font-black ${
                     activeQCAlerts.length + prodStats.delayed.length > 0 ? 'text-rose-500' : 'text-emerald-500'
@@ -861,7 +861,7 @@ export function MasterDashboardView({
                   onClick={() => onNavigateTab('rework-register')}
                   className={`p-2.5 rounded-xl cursor-pointer hover:border-rose-500 transition ${meterReadout}`}
                 >
-                  <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">RELAY TRIPS</span>
+                  <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">QC ALERTS</span>
                   <span className={`text-xl font-mono font-black ${activeQCAlerts.length > 0 ? 'text-rose-500' : 'text-emerald-500'}`}>
                     {activeQCAlerts.length}
                   </span>
@@ -920,7 +920,7 @@ export function MasterDashboardView({
                 {activeQCAlerts.length === 0 ? (
                   <div className={`p-2 rounded-lg text-[11px] font-mono flex items-center gap-2 text-emerald-500 font-bold ${meterReadout}`}>
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>NO ACTIVE RELAY TRIPS</span>
+                    <span>NO ACTIVE QC ALERTS</span>
                   </div>
                 ) : (
                   <div className="space-y-1">
@@ -941,7 +941,7 @@ export function MasterDashboardView({
                               : 'bg-rose-500/20 text-rose-500'
                           }`}
                         >
-                          {al.floor_status === 'sent_to_qc' ? 'RE-CHECK' : 'TRIP'}
+                          {al.floor_status === 'sent_to_qc' ? 'RE-CHECK' : 'FIX NEEDED'}
                         </span>
                       </div>
                     ))}
@@ -1119,7 +1119,7 @@ export function MasterDashboardView({
                           : 'bg-blue-500/20 text-blue-500 border-blue-500/40'
                       }`}
                     >
-                      {jc.status === 'delayed' ? 'TRIP' : `QTY ${jc.lot_qty}`}
+                      {jc.status === 'delayed' ? 'DELAYED' : `QTY ${jc.lot_qty}`}
                     </span>
                   </div>
                 );
