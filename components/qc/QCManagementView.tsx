@@ -265,19 +265,29 @@ export function QCManagementView() {
   };
 
   const handleOpenPrintChecklistForRecord = (q: any) => {
-    const data: QCChecklistData =
-      q.checklist_data ||
-      createDefaultChecklistData({
-        clientNameCode: q.client || '',
-        inspectionDate: q.log_date || new Date().toISOString().substring(0, 10),
-        panelType: q.in_out || 'Indoor',
-        qty: q.qty || 1,
-        panelName: q.item_name || '',
-        panelSrNo: q.serial_no || q.job_card_no || '',
-        vendorName: q.team_vendor || '',
-        inspectorName: q.employee_name || '',
-      });
-    setPrintChecklistData(data);
+    const baseData: QCChecklistData = q.checklist_data
+      ? {
+          ...q.checklist_data,
+          clientNameCode: q.checklist_data.clientNameCode || q.client || '',
+          inspectionDate: q.checklist_data.inspectionDate || q.log_date || new Date().toISOString().substring(0, 10),
+          panelType: q.checklist_data.panelType || q.in_out || 'Indoor',
+          qty: q.checklist_data.qty || q.qty || 1,
+          panelName: q.checklist_data.panelName || q.item_name || '',
+          panelSrNo: q.checklist_data.panelSrNo || q.serial_no || q.job_card_no || '',
+          vendorName: q.checklist_data.vendorName || q.team_vendor || '',
+          inspectorName: q.checklist_data.inspectorName || q.employee_name || '',
+        }
+      : createDefaultChecklistData({
+          clientNameCode: q.client || '',
+          inspectionDate: q.log_date || new Date().toISOString().substring(0, 10),
+          panelType: q.in_out || 'Indoor',
+          qty: q.qty || 1,
+          panelName: q.item_name || '',
+          panelSrNo: q.serial_no || q.job_card_no || '',
+          vendorName: q.team_vendor || '',
+          inspectorName: q.employee_name || '',
+        });
+    setPrintChecklistData(baseData);
     setIsPrintChecklistOpen(true);
   };
 
@@ -325,6 +335,7 @@ export function QCManagementView() {
         inspection_time: item.inspection_time,
         status: item.status,
         remarks: item.remarks,
+        checklist_data: item.checklist_data || null,
       }));
 
       const reworksPayload: ReworkRecord[] = stagedItems
@@ -781,7 +792,13 @@ export function QCManagementView() {
                               onClick={() => {
                                 setDrilldownTitle(`Log: ${log.entry_date} by ${log.employee_name}`);
                                 setDrilldownType('qc');
-                                setDrilldownItems(log.qc_records || []);
+                                setDrilldownItems(
+                                  (log.qc_records || []).map((q) => ({
+                                    ...q,
+                                    log_date: log.entry_date,
+                                    employee_name: log.employee_name,
+                                  }))
+                                );
                                 setIsDrilldownOpen(true);
                               }}
                               className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg font-semibold transition"
@@ -1627,6 +1644,14 @@ export function QCManagementView() {
         title={drilldownTitle}
         type={drilldownType}
         items={drilldownItems}
+        onPrintChecklist={(item) => {
+          setIsDrilldownOpen(false);
+          handleOpenPrintChecklistForRecord(item);
+        }}
+        onEditRecord={(item) => {
+          setIsDrilldownOpen(false);
+          handleOpenEditSavedRecord(item);
+        }}
       />
 
       {/* Shop Floor Item Wizard */}

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { X, AlertTriangle, ClipboardCheck } from 'lucide-react';
+import { X, AlertTriangle, ClipboardCheck, Printer, Edit3 } from 'lucide-react';
 import { ReworkRecord, QCRecord } from '@/types/qc';
 
 interface DrilldownModalProps {
@@ -10,6 +10,8 @@ interface DrilldownModalProps {
   title: string;
   type: 'rework' | 'qc';
   items: any[];
+  onPrintChecklist?: (item: any) => void;
+  onEditRecord?: (item: any) => void;
 }
 
 export function DrilldownModal({
@@ -18,6 +20,8 @@ export function DrilldownModal({
   title,
   type,
   items,
+  onPrintChecklist,
+  onEditRecord,
 }: DrilldownModalProps) {
   if (!isOpen) return null;
 
@@ -114,12 +118,13 @@ export function DrilldownModal({
                     <th className="p-3">Client / Vendor</th>
                     <th className="p-3">Verdict</th>
                     <th className="p-3">Remarks</th>
+                    {(onPrintChecklist || onEditRecord) && <th className="p-3 text-right">Actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
                   {items.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="p-8 text-center text-slate-400">
+                      <td colSpan={6} className="p-8 text-center text-slate-400">
                         No QC records found.
                       </td>
                     </tr>
@@ -149,6 +154,30 @@ export function DrilldownModal({
                           </span>
                         </td>
                         <td className="p-3 text-slate-500">{q.remarks || '-'}</td>
+                        {(onPrintChecklist || onEditRecord) && (
+                          <td className="p-3 text-right whitespace-nowrap space-x-1">
+                            {onPrintChecklist && (
+                              <button
+                                type="button"
+                                onClick={() => onPrintChecklist(q)}
+                                className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold inline-flex items-center space-x-1"
+                              >
+                                <Printer className="w-3 h-3" />
+                                <span>Print</span>
+                              </button>
+                            )}
+                            {onEditRecord && (
+                              <button
+                                type="button"
+                                onClick={() => onEditRecord(q)}
+                                className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-[11px] font-semibold inline-flex items-center space-x-1"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                                <span>Edit</span>
+                              </button>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}

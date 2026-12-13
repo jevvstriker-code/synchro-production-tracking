@@ -340,6 +340,11 @@ export function QCItemWizardModal({
     }
     if (currentStep === 2) {
       if (isFinalQC) {
+        if (checklistStats.completed === 0) {
+          setValidationError('Please mark the F-QC-04 checksheet items (or click "Mark Section All OK") before completing.');
+          return;
+        }
+        setValidationError('');
         applyAutoVerdictFromChecklist();
         setCurrentStep(3);
       } else {
