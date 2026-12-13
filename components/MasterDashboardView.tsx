@@ -15,7 +15,6 @@ import {
   Maximize2,
   Minimize2,
   RefreshCw,
-  AlertTriangle,
   Radio,
   ArrowRight,
   Cpu,
@@ -24,6 +23,7 @@ import {
   SlidersHorizontal,
   X,
   Save,
+  Power,
 } from 'lucide-react';
 import { JobCard, AssemblyLine, PRODUCTION_STAGES, ReworkRecord, QCDashboardMetrics, QCRecord } from '@/types';
 import { qcService } from '@/services/qcService';
@@ -60,7 +60,13 @@ interface CompletedStageRow {
   completed_at?: string | null;
 }
 
-const TARGETS_STORAGE_KEY = 'synchro_process_targets_v1';
+interface ProcessTargetRow {
+  stage_index: number;
+  stage_name: string;
+  daily_target: number;
+  updated_by?: string | null;
+  updated_at?: string | null;
+}
 
 function toISODate(d: Date): string {
   const y = d.getFullYear();
@@ -110,35 +116,20 @@ export function MasterDashboardView({
   const [runningTimers, setRunningTimers] = useState<RunningTimerRow[]>([]);
   const [completedStages, setCompletedStages] = useState<CompletedStageRow[]>([]);
 
-  // Process Targets (set by Production according to process)
-  const [processTargets, setProcessTargets] = useState<Record<number, number>>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem(TARGETS_STORAGE_KEY);
-        if (saved) {
-          return { ...getDefaultTargets(), ...JSON.parse(saved) };
-        }
-      } catch {
-        // ignore storage parse error
-      }
-    }
-    return getDefaultTargets();
-  });
+  const [processTargets, setProcessTargets] = useState<Record<number, number>>(getDefaultTargets);
+  const [targetsUpdatedBy, setTargetsUpdatedBy] = useState<string>('System Default');
   const [isTargetModalOpen, setIsTargetModalOpen] = useState(false);
-  const [draftTargets, setDraftTargets] = useState<Record<number, number>>(processTargets);
+  const [draftTargets, setDraftTargets] = useState<Record<number, number>>(getDefaultTargets);
   const [bulkTargetValue, setBulkTargetValue] = useState<string>('5');
+  const [isSavingTargets, setIsSavingTargets] = useState(false);
 
-  // Live clock tick every 1 second for MD Office / Shop Floor display
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
 
-  // Track fullscreen state
   useEffect(() => {
-    const handleFsChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
-    };
+    const handleFsChange = () => setIsFullscreen(!!document.fullscreenElement);
     document.addEventListener('fullscreenchange', handleFsChange);
     return () => document.removeEventListener('fullscreenchange', handleFsChange);
   }, []);
@@ -155,7 +146,6 @@ export function MasterDashboardView({
     }
   };
 
-  // Compute active date window for Production, QC & Target scaling
   const dateRange = useMemo(() => {
     const today = new Date();
     const todayStr = toISODate(today);
@@ -168,7 +158,7 @@ export function MasterDashboardView({
         targetStart: todayStr,
         targetEnd: todayStr,
         daysCount: 1,
-        label: 'LIVE REAL-TIME (TODAY TARGETS)',
+        label: 'LIVE MIMIC • REAL-TIME BUS',
       };
     }
     if (timeMode === 'today') {
@@ -229,10 +219,10 @@ export function MasterDashboardView({
     };
   }, [timeMode, customStart, customEnd]);
 
-  // Fetch QC metrics, latest QC records, live running stage timers, and completed stages
+  // Fetch QC metrics, latest QC records, live running stage timers, completed stages, AND Supabase process_targets
   const loadMasterTelemetry = useCallback(async () => {
     try {
-      const [metricsRes, registersRes, timersRes, completedRes] = await Promise.all([
+      const [metricsRes, registersRes, timersRes, completedRes, targetsRes] = await Promise.all([
         qcService.getDashboardMetrics(dateRange.qcPeriod, dateRange.start, dateRange.end),
         qcService.getAllRegisters(dateRange.qcPeriod, dateRange.start, dateRange.end),
         supabase
@@ -245,11 +235,24 @@ export function MasterDashboardView({
           .eq('status', 'completed')
           .gte('end_date', dateRange.targetStart)
           .lte('end_date', dateRange.targetEnd),
+        supabase.from('process_targets').select('*').order('stage_index', { ascending: true }),
       ]);
+
       setQcMetrics(metricsRes);
       setLatestQCRecords((registersRes?.qcRecords || []).slice(0, 8));
       setRunningTimers((timersRes.data || []) as RunningTimerRow[]);
       setCompletedStages((completedRes.data || []) as CompletedStageRow[]);
+
+      if (!targetsRes.error && targetsRes.data && targetsRes.data.length > 0) {
+        const map: Record<number, number> = getDefaultTargets();
+        let latestUpdater = 'Production';
+        (targetsRes.data as ProcessTargetRow[]).forEach((row) => {
+          map[row.stage_index] = Number(row.daily_target) || 0;
+          if (row.updated_by) latestUpdater = row.updated_by;
+        });
+        setProcessTargets(map);
+        setTargetsUpdatedBy(latestUpdater);
+      }
     } catch (err) {
       console.error('MasterDashboardView telemetry error:', err);
     }
@@ -270,19 +273,32 @@ export function MasterDashboardView({
     }
   };
 
-  const handleSaveTargets = () => {
-    setProcessTargets(draftTargets);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(TARGETS_STORAGE_KEY, JSON.stringify(draftTargets));
-      } catch {
-        // ignore
-      }
+  const handleSaveTargets = async () => {
+    setIsSavingTargets(true);
+    try {
+      const updater = currentUser?.full_name || currentUser?.username || 'Production';
+      const rows = PRODUCTION_STAGES.map((st, idx) => ({
+        stage_index: idx,
+        stage_name: st.name,
+        daily_target: Math.max(0, Number(draftTargets[idx] ?? 5)),
+        updated_by: updater,
+        updated_at: new Date().toISOString(),
+      }));
+
+      const { error } = await supabase.from('process_targets').upsert(rows, { onConflict: 'stage_index' });
+      if (error) throw error;
+
+      setProcessTargets(draftTargets);
+      setTargetsUpdatedBy(updater);
+      setIsTargetModalOpen(false);
+    } catch (err) {
+      console.error('Failed to save process targets to Supabase:', err);
+      alert('Failed to save targets to Supabase. Please check your connection.');
+    } finally {
+      setIsSavingTargets(false);
     }
-    setIsTargetModalOpen(false);
   };
 
-  // Filter Production Job Cards according to selected mode/date
   const scopedJobCards = useMemo(() => {
     if (timeMode === 'live') return jobCards;
     const start = dateRange.start || '';
@@ -296,7 +312,6 @@ export function MasterDashboardView({
     });
   }, [jobCards, timeMode, dateRange]);
 
-  // Production Metrics
   const prodStats = useMemo(() => {
     const activeFloor = scopedJobCards.filter((j) => j.status !== 'completed' && j.status !== 'dispatched');
     const delayed = activeFloor.filter((j) => j.status === 'delayed');
@@ -344,7 +359,6 @@ export function MasterDashboardView({
     };
   }, [scopedJobCards, assemblyLines, runningTimers]);
 
-  // Target vs Actual Production by Process (Stage 1..11)
   const processTargetRows = useMemo(() => {
     const activeFloorAll = jobCards.filter((j) => j.status !== 'completed' && j.status !== 'dispatched');
     let totalTarget = 0;
@@ -360,22 +374,13 @@ export function MasterDashboardView({
       totalTarget += target;
       totalActual += actual;
 
-      return {
-        idx,
-        name: st.name,
-        daily,
-        target,
-        actual,
-        wip,
-        pct,
-      };
+      return { idx, name: st.name, daily, target, actual, wip, pct };
     });
 
     const overallPct = totalTarget > 0 ? Math.round((totalActual / totalTarget) * 100) : 0;
     return { rows, totalTarget, totalActual, overallPct };
   }, [jobCards, processTargets, dateRange.daysCount, completedStages]);
 
-  // QC Ready Queue
   const qcReadyPanels = useMemo(() => {
     return jobCards.filter(
       (c) => c.current_stage_idx >= 7 && c.status !== 'dispatched' && !acceptedFinalSet.has(c.job_card_no)
@@ -389,8 +394,6 @@ export function MasterDashboardView({
     const defectRate = qcMetrics?.defectRate ?? 0;
     const verifiedOK = qcMetrics?.verifiedOKCount || 0;
     const pendingDefects = qcMetrics?.pendingDefectsCount || 0;
-
-    const pendingProdFix = activeQCAlerts.filter((a) => a.floor_status !== 'sent_to_qc').length;
     const sentToQCRecheck = activeQCAlerts.filter((a) => a.floor_status === 'sent_to_qc').length;
 
     return {
@@ -400,78 +403,79 @@ export function MasterDashboardView({
       defectRate,
       verifiedOK,
       pendingDefects,
-      pendingProdFix,
       sentToQCRecheck,
     };
   }, [qcMetrics, activeQCAlerts]);
 
-  const cardSurface = isDark
-    ? 'bg-slate-900/75 backdrop-blur-xl border-white/15 text-slate-100 shadow-2xl'
-    : 'bg-white/95 backdrop-blur-xl border-slate-200/90 text-slate-900 shadow-sm';
+  // Industrial Switchgear Panel Enclosure Styling
+  const panelBox = isDark
+    ? 'bg-slate-900/90 backdrop-blur-xl border-2 border-slate-700/90 text-slate-100 shadow-2xl'
+    : 'bg-slate-50/95 backdrop-blur-xl border-2 border-slate-300 text-slate-900 shadow-md';
 
-  const subSurface = isDark
-    ? 'bg-slate-800/75 border-white/10 text-slate-200'
-    : 'bg-slate-50/90 border-slate-200/80 text-slate-800';
+  const meterReadout = isDark
+    ? 'bg-slate-950/90 border border-slate-700 text-slate-100'
+    : 'bg-white border border-slate-300 text-slate-900 shadow-inner';
 
   return (
     <div
       ref={containerRef}
-      className={`w-full max-w-full px-3 sm:px-5 lg:px-7 py-4 sm:py-5 pb-24 md:pb-8 space-y-4 overflow-x-hidden ${
+      style={{
+        backgroundImage: isDark
+          ? 'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.12) 1px, transparent 0)'
+          : 'radial-gradient(circle at 1px 1px, rgba(100,116,139,0.14) 1px, transparent 0)',
+        backgroundSize: '20px 20px',
+      }}
+      className={`w-full max-w-full px-3 sm:px-5 lg:px-7 py-4 sm:py-5 pb-24 md:pb-8 overflow-x-hidden ${
         isFullscreen
           ? isDark
             ? 'min-h-screen bg-slate-950 overflow-y-auto'
-            : 'min-h-screen bg-slate-100 overflow-y-auto'
+            : 'min-h-screen bg-slate-200 overflow-y-auto'
           : ''
       }`}
     >
-      {/* ==================== TOP COMMAND & DATE DISPLAY BAR ==================== */}
-      <div className={`rounded-2xl border p-3 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 ${cardSurface}`}>
+      {/* ==================== TOP SWITCHGEAR CONTROL & DATE BAR ==================== */}
+      <div className={`rounded-2xl p-3 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 relative ${panelBox}`}>
         <div className="flex items-center justify-between sm:justify-start gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 via-blue-600 to-cyan-500 p-[2px] shadow-md shrink-0">
-              <div className={`w-full h-full rounded-[10px] flex items-center justify-center ${isDark ? 'bg-slate-950' : 'bg-white'}`}>
-                <Cpu className="w-5 h-5 text-blue-600" />
-              </div>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-slate-950 border-2 border-amber-500/60 flex items-center justify-center shadow-md shrink-0">
+              <Power className="w-5 h-5 text-emerald-400 animate-pulse" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-sm sm:text-lg font-extrabold tracking-tight">
-                  SYNCHRO MASTER BUSBAR DISPLAY
+                <h1 className="text-sm sm:text-lg font-black tracking-wider uppercase font-mono">
+                  PCC-01 • MASTER PLANT MIMIC PANEL
                 </h1>
                 <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-black font-mono border ${
                     timeMode === 'live'
-                      ? 'bg-emerald-500/15 text-emerald-600 border-emerald-500/30'
-                      : 'bg-blue-500/15 text-blue-600 border-blue-500/30'
+                      ? 'bg-emerald-500/20 text-emerald-500 border-emerald-500/40'
+                      : 'bg-blue-500/20 text-blue-500 border-blue-500/40'
                   }`}
                 >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      timeMode === 'live' ? 'bg-emerald-500 animate-ping' : 'bg-blue-500'
-                    }`}
-                  />
-                  {timeMode === 'live' ? 'LIVE POWER FLOW' : 'DATE FILTERED'}
+                  <span className={`w-2 h-2 rounded-full ${timeMode === 'live' ? 'bg-emerald-500 animate-ping' : 'bg-blue-500'}`} />
+                  {timeMode === 'live' ? 'BUS ENERGIZED • LIVE' : 'HISTORICAL LOG'}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium">
-                {dateRange.label} • Unified Power System &amp; Control System Bus
+              <p className="text-[11px] text-slate-500 font-mono font-semibold">
+                {dateRange.label} • SUPABASE REALTIME SYNCED
               </p>
             </div>
           </div>
 
-          <div className={`hidden sm:flex flex-col items-end px-3 py-1.5 rounded-xl border ${subSurface}`}>
-            <span className="font-mono text-sm sm:text-base font-extrabold tracking-wider text-blue-600">
+          {/* Digital Meter Clock */}
+          <div className={`hidden sm:flex flex-col items-end px-3 py-1.5 rounded-lg ${meterReadout}`}>
+            <span className="font-mono text-sm sm:text-base font-black tracking-widest text-emerald-500">
               {now.toLocaleTimeString('en-IN', { hour12: false })}
             </span>
-            <span className="text-[10px] font-semibold text-slate-500">
+            <span className="text-[10px] font-mono font-bold text-slate-500">
               {now.toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}
             </span>
           </div>
         </div>
 
-        {/* Display Mode Selector + Fullscreen */}
+        {/* Display Mode Selector + TV Fullscreen */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className={`flex flex-wrap items-center p-1 rounded-xl border gap-1 ${subSurface}`}>
+          <div className={`flex flex-wrap items-center p-1 rounded-xl gap-1 ${meterReadout}`}>
             {(
               [
                 { id: 'live', label: 'LIVE', icon: Radio },
@@ -487,12 +491,12 @@ export function MasterDashboardView({
                 <button
                   key={opt.id}
                   onClick={() => setTimeMode(opt.id)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 transition whitespace-nowrap ${
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold font-mono flex items-center gap-1 transition whitespace-nowrap ${
                     active
                       ? opt.id === 'live'
                         ? 'bg-emerald-600 text-white shadow-sm'
                         : 'bg-blue-600 text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-white/60'
+                      : 'text-slate-500 hover:text-blue-600'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -508,385 +512,394 @@ export function MasterDashboardView({
                 type="date"
                 value={customStart}
                 onChange={(e) => setCustomStart(e.target.value)}
-                className={`px-2 py-1.5 rounded-xl border text-xs font-semibold ${subSurface}`}
+                className={`px-2 py-1.5 rounded-lg text-xs font-mono font-bold ${meterReadout}`}
               />
               <span className="text-xs font-bold text-slate-400">→</span>
               <input
                 type="date"
                 value={customEnd}
                 onChange={(e) => setCustomEnd(e.target.value)}
-                className={`px-2 py-1.5 rounded-xl border text-xs font-semibold ${subSurface}`}
+                className={`px-2 py-1.5 rounded-lg text-xs font-mono font-bold ${meterReadout}`}
               />
             </div>
           )}
 
           <button
             onClick={handleManualRefresh}
-            className={`p-2 rounded-xl border transition ${subSurface} hover:border-blue-400`}
-            title="Sync Live Data"
+            className={`p-2 rounded-lg transition ${meterReadout} hover:border-blue-500`}
+            title="Sync All Systems"
           >
-            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-blue-600' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-blue-500' : ''}`} />
           </button>
 
           <button
             onClick={toggleFullscreen}
-            className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition whitespace-nowrap"
+            className="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-mono font-bold flex items-center gap-1.5 border border-slate-700 shadow-sm transition whitespace-nowrap"
             title="Toggle MD Office / Shop Floor Fullscreen TV Mode"
           >
             {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-            <span className="hidden sm:inline">{isFullscreen ? 'Exit TV' : 'TV Display'}</span>
+            <span className="hidden sm:inline">{isFullscreen ? 'EXIT TV' : 'TV DISPLAY'}</span>
           </button>
         </div>
       </div>
 
-      {/* ==================== CENTERED BUSBAR & POWER / CONTROL SYSTEM ARCHITECTURE ==================== */}
-      <div className="relative">
-        {/* Continuous Horizontal Main Busbar Rail (Desktop >= lg) connecting Left Power System <-> Center Synchro Hub <-> Right Control System */}
-        <div className="hidden lg:block pointer-events-none mb-2">
-          <div className="relative h-10 w-full flex items-center justify-center">
-            <svg className="w-full h-full" viewBox="0 0 1200 40" preserveAspectRatio="none">
-              {/* Outer Busbar Copper / Steel Rail */}
-              <line x1="160" y1="20" x2="1040" y2="20" stroke={isDark ? '#334155' : '#cbd5e1'} strokeWidth="10" strokeLinecap="round" />
-              {/* Left Power System Live Current Flow (Center -> Left) */}
-              <line x1="600" y1="16" x2="160" y2="16" stroke="#f59e0b" strokeWidth="3.5" strokeDasharray="14 8">
-                <animate attributeName="stroke-dashoffset" from="0" to="44" dur="1s" repeatCount="indefinite" />
-              </line>
-              <line x1="600" y1="24" x2="160" y2="24" stroke="#2563eb" strokeWidth="3.5" strokeDasharray="14 8">
-                <animate attributeName="stroke-dashoffset" from="0" to="44" dur="1.2s" repeatCount="indefinite" />
-              </line>
-              {/* Right Control System Live Signal Flow (Center -> Right) */}
-              <line x1="600" y1="16" x2="1040" y2="16" stroke="#06b6d4" strokeWidth="3" strokeDasharray="10 6">
-                <animate attributeName="stroke-dashoffset" from="32" to="0" dur="1s" repeatCount="indefinite" />
-              </line>
-              <line x1="600" y1="24" x2="1040" y2="24" stroke="#10b981" strokeWidth="3" strokeDasharray="10 6">
-                <animate attributeName="stroke-dashoffset" from="32" to="0" dur="1.15s" repeatCount="indefinite" />
-              </line>
-              {/* Left Dropper */}
-              <line x1="160" y1="20" x2="160" y2="40" stroke="#f59e0b" strokeWidth="4" />
-              {/* Center Incomer Node */}
-              <circle cx="600" cy="20" r="9" fill="#2563eb" stroke="#ffffff" strokeWidth="3" />
-              {/* Right Dropper */}
-              <line x1="1040" y1="20" x2="1040" y2="40" stroke="#06b6d4" strokeWidth="4" />
-            </svg>
-            <div className={`absolute px-3 py-0.5 rounded-full text-[10px] font-extrabold tracking-widest border shadow-sm ${isDark ? 'bg-slate-900 border-blue-500/40 text-blue-400' : 'bg-white border-blue-300 text-blue-700'}`}>
-              415V MAIN BUSBAR • LIVE SYNCHRONIZED FEED
-            </div>
-          </div>
-        </div>
+      {/* ==================== TOP BUSBAR CONNECTOR RAIL (FROM CENTER SYNCHRO TO POWER & CONTROL PANELS) ==================== */}
+      <div className="hidden lg:block pointer-events-none my-0">
+        <svg className="w-full h-14 block" viewBox="0 0 1200 56" preserveAspectRatio="none">
+          {/* Center Incomer Drop from Top Bar */}
+          <line x1="600" y1="0" x2="600" y2="28" stroke="#3b82f6" strokeWidth="6" strokeDasharray="8 5">
+            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
+          </line>
+          {/* Main Horizontal Copper Busbar Rail */}
+          <line x1="190" y1="28" x2="1010" y2="28" stroke={isDark ? '#334155' : '#94a3b8'} strokeWidth="12" strokeLinecap="round" />
+          {/* Left Branch: R-Y-B Power System Flow */}
+          <line x1="600" y1="23" x2="190" y2="23" stroke="#ef4444" strokeWidth="3" strokeDasharray="12 7">
+            <animate attributeName="stroke-dashoffset" from="0" to="38" dur="1.1s" repeatCount="indefinite" />
+          </line>
+          <line x1="600" y1="28" x2="190" y2="28" stroke="#f59e0b" strokeWidth="3" strokeDasharray="12 7">
+            <animate attributeName="stroke-dashoffset" from="0" to="38" dur="1.0s" repeatCount="indefinite" />
+          </line>
+          <line x1="600" y1="33" x2="190" y2="33" stroke="#2563eb" strokeWidth="3" strokeDasharray="12 7">
+            <animate attributeName="stroke-dashoffset" from="0" to="38" dur="1.2s" repeatCount="indefinite" />
+          </line>
+          {/* Right Branch: Control System Signal Flow */}
+          <line x1="600" y1="24" x2="1010" y2="24" stroke="#06b6d4" strokeWidth="3" strokeDasharray="10 6">
+            <animate attributeName="stroke-dashoffset" from="32" to="0" dur="0.95s" repeatCount="indefinite" />
+          </line>
+          <line x1="600" y1="32" x2="1010" y2="32" stroke="#10b981" strokeWidth="3" strokeDasharray="10 6">
+            <animate attributeName="stroke-dashoffset" from="32" to="0" dur="1.1s" repeatCount="indefinite" />
+          </line>
+          {/* Vertical Droppers directly into the 3 Panels */}
+          <line x1="190" y1="28" x2="190" y2="56" stroke="#f59e0b" strokeWidth="5" strokeDasharray="8 5">
+            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
+          </line>
+          <line x1="600" y1="28" x2="600" y2="56" stroke="#2563eb" strokeWidth="6" strokeDasharray="8 5">
+            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.8s" repeatCount="indefinite" />
+          </line>
+          <line x1="1010" y1="28" x2="1010" y2="56" stroke="#06b6d4" strokeWidth="5" strokeDasharray="8 5">
+            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
+          </line>
+          {/* Terminal Lug Junction Nodes */}
+          <circle cx="190" cy="28" r="7" fill="#f59e0b" stroke="#0f172a" strokeWidth="2.5" />
+          <circle cx="600" cy="28" r="9" fill="#2563eb" stroke="#ffffff" strokeWidth="3" />
+          <circle cx="1010" cy="28" r="7" fill="#06b6d4" stroke="#0f172a" strokeWidth="2.5" />
+        </svg>
+      </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch relative">
-          {/* ================= LEFT BRANCH: POWER SYSTEM (PRODUCTION) ================= */}
-          <div className="lg:col-span-4 flex flex-col gap-3 order-2 lg:order-1">
-            <div className={`rounded-2xl border-2 border-amber-500/50 p-3.5 relative overflow-hidden ${cardSurface}`}>
-              <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-amber-500 via-blue-600 to-emerald-500" />
-              <div className="flex items-center justify-between">
+      {/* ==================== 3-COLUMN ELECTRICAL PANEL MIMIC GRID ==================== */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch relative mt-2 lg:mt-0">
+        {/* ================= LEFT PANEL: POWER SYSTEM (PRODUCTION) ================= */}
+        <div className="lg:col-span-4 flex flex-col gap-3 order-2 lg:order-1 relative">
+          {/* Top Terminal Block Lug */}
+          <div className="hidden lg:flex justify-center -mt-2 mb-0 pointer-events-none">
+            <span className="px-3 py-0.5 rounded-t-md bg-amber-500 text-slate-950 font-mono text-[9px] font-black tracking-widest shadow">
+              INCOMER • R-Y-B POWER BUS
+            </span>
+          </div>
+
+          <div className={`rounded-2xl p-3.5 relative overflow-hidden flex-1 flex flex-col justify-between ${panelBox}`}>
+            <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-red-500 via-amber-500 to-blue-600" />
+            <div>
+              <div className="flex items-center justify-between pt-1">
                 <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-600">
+                  <span className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-500">
                     <Zap className="w-4 h-4" />
                   </span>
                   <div>
-                    <span className="text-[10px] font-extrabold uppercase tracking-widest text-amber-600 block">
-                      POWER SYSTEM • L1 / L2 / L3 BUS
+                    <span className="text-[10px] font-mono font-black uppercase tracking-widest text-amber-500 block">
+                      POWER SYSTEM • 415V BUS
                     </span>
                     <h2 className="text-sm font-extrabold">Production &amp; Assembly Feeders</h2>
                   </div>
                 </div>
                 <button
                   onClick={() => onNavigateTab('assembly-lines')}
-                  className="text-[11px] font-bold text-blue-600 hover:underline flex items-center gap-0.5"
+                  className="text-[11px] font-mono font-bold text-blue-500 hover:underline flex items-center gap-0.5"
                 >
-                  Lines <ArrowRight className="w-3 h-3" />
+                  LINES <ArrowRight className="w-3 h-3" />
                 </button>
               </div>
 
+              {/* 4 Digital Meter Readouts */}
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2 mt-3">
-                <div className={`p-2.5 rounded-xl border ${subSurface}`}>
-                  <span className="text-[10px] font-bold text-slate-500 uppercase block">Active Floor</span>
-                  <span className="text-xl font-extrabold text-blue-600">{prodStats.activeFloor.length}</span>
-                  <span className="text-[10px] text-emerald-600 font-bold block">
-                    {prodStats.runningActiveCount} Live Power
+                <div className={`p-2.5 rounded-xl ${meterReadout}`}>
+                  <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">ACTIVE FLOOR</span>
+                  <span className="text-xl font-mono font-black text-blue-500">{prodStats.activeFloor.length}</span>
+                  <span className="text-[10px] font-mono text-emerald-500 font-bold block">
+                    {prodStats.runningActiveCount} ENERGIZED
                   </span>
                 </div>
-                <div className={`p-2.5 rounded-xl border ${subSurface}`}>
-                  <span className="text-[10px] font-bold text-slate-500 uppercase block">Delayed / Hold</span>
-                  <span className={`text-xl font-extrabold ${prodStats.delayed.length > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                <div className={`p-2.5 rounded-xl ${meterReadout}`}>
+                  <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">TRIP / HOLD</span>
+                  <span className={`text-xl font-mono font-black ${prodStats.delayed.length > 0 ? 'text-rose-500' : 'text-emerald-500'}`}>
                     {prodStats.delayed.length}
                   </span>
-                  <span className="text-[10px] text-slate-500 font-semibold block">
-                    {prodStats.pausedActiveCount} Paused
+                  <span className="text-[10px] font-mono text-slate-500 font-bold block">
+                    {prodStats.pausedActiveCount} STANDBY
                   </span>
                 </div>
                 <div
                   onClick={() => onNavigateTab('fg-line')}
-                  className={`p-2.5 rounded-xl border cursor-pointer hover:border-emerald-400 transition ${subSurface}`}
+                  className={`p-2.5 rounded-xl cursor-pointer hover:border-emerald-500 transition ${meterReadout}`}
                 >
-                  <span className="text-[10px] font-bold text-slate-500 uppercase block">FG Line Ready</span>
-                  <span className="text-xl font-extrabold text-emerald-600">{prodStats.fgReady.length}</span>
-                  <span className="text-[10px] text-slate-500 font-semibold block">Ready to Ship</span>
+                  <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">FG LINE READY</span>
+                  <span className="text-xl font-mono font-black text-emerald-500">{prodStats.fgReady.length}</span>
+                  <span className="text-[10px] font-mono text-slate-500 font-bold block">READY DISPATCH</span>
                 </div>
                 <div
                   onClick={() => onNavigateTab('dispatched-panels')}
-                  className={`p-2.5 rounded-xl border cursor-pointer hover:border-indigo-400 transition ${subSurface}`}
+                  className={`p-2.5 rounded-xl cursor-pointer hover:border-indigo-500 transition ${meterReadout}`}
                 >
-                  <span className="text-[10px] font-bold text-slate-500 uppercase block">Dispatched</span>
-                  <span className="text-xl font-extrabold text-indigo-600">{prodStats.dispatched.length}</span>
-                  <span className="text-[10px] text-slate-500 font-semibold block">
-                    {prodStats.totalLotQty} Total Qty
+                  <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">DISPATCHED</span>
+                  <span className="text-xl font-mono font-black text-indigo-500">{prodStats.dispatched.length}</span>
+                  <span className="text-[10px] font-mono text-slate-500 font-bold block">
+                    {prodStats.totalLotQty} TOTAL QTY
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Assembly Line Circuit Breakers */}
-            <div className={`rounded-2xl border p-3.5 flex-1 ${cardSurface}`}>
-              <div className="flex items-center justify-between mb-2.5">
+            {/* Assembly Line MCCB Circuit Breakers */}
+            <div className="mt-3 pt-3 border-t border-slate-300/60">
+              <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-1.5">
-                  <Layers className="w-4 h-4 text-amber-600" />
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider">Assembly Line Bus Feeders</h3>
+                  <Layers className="w-3.5 h-3.5 text-amber-500" />
+                  <h3 className="text-[11px] font-mono font-black uppercase tracking-wider">MCCB Line Breakers</h3>
                 </div>
-                <span className="text-[10px] font-bold text-slate-500">{prodStats.lineFeeders.length} Feeders</span>
+                <span className="text-[10px] font-mono font-bold text-slate-500">{prodStats.lineFeeders.length} BREAKERS</span>
               </div>
-
-              <div className="space-y-2">
-                {prodStats.lineFeeders.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-4 text-center">No assembly line panels in selected range.</p>
-                ) : (
-                  prodStats.lineFeeders.map((line) => {
-                    const pct = line.total > 0 ? Math.round((line.active / Math.max(prodStats.activeFloor.length, 1)) * 100) : 0;
-                    return (
-                      <div
-                        key={line.name}
-                        onClick={() => onNavigateTab('assembly-lines')}
-                        className={`p-2.5 rounded-xl border cursor-pointer hover:border-blue-400 transition ${subSurface}`}
-                      >
-                        <div className="flex items-center justify-between text-xs mb-1">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                                line.delayed > 0
-                                  ? 'bg-rose-500 animate-pulse'
-                                  : line.running > 0
-                                  ? 'bg-emerald-500 animate-pulse'
-                                  : 'bg-blue-500'
-                              }`}
-                            />
-                            <span className="font-bold truncate">{line.name}</span>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {line.running > 0 && (
-                              <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 text-[10px] font-extrabold">
-                                {line.running} LIVE
-                              </span>
-                            )}
-                            {line.delayed > 0 && (
-                              <span className="px-1.5 py-0.5 rounded-md bg-rose-500/15 text-rose-600 text-[10px] font-extrabold">
-                                {line.delayed} HOLD
-                              </span>
-                            )}
-                            <span className="font-extrabold text-blue-600">{line.active} Active</span>
-                          </div>
-                        </div>
-                        <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all ${
-                              line.delayed > 0 ? 'bg-rose-500' : 'bg-gradient-to-r from-amber-500 to-blue-600'
+              <div className="space-y-1.5">
+                {prodStats.lineFeeders.map((line) => {
+                  const pct = line.total > 0 ? Math.round((line.active / Math.max(prodStats.activeFloor.length, 1)) * 100) : 0;
+                  return (
+                    <div
+                      key={line.name}
+                      onClick={() => onNavigateTab('assembly-lines')}
+                      className={`p-2 rounded-lg cursor-pointer hover:border-blue-500 transition ${meterReadout}`}
+                    >
+                      <div className="flex items-center justify-between text-xs mb-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                              line.delayed > 0
+                                ? 'bg-rose-500 animate-pulse'
+                                : line.running > 0
+                                ? 'bg-emerald-500 animate-pulse'
+                                : 'bg-blue-500'
                             }`}
-                            style={{ width: `${Math.min(100, Math.max(8, pct))}%` }}
                           />
+                          <span className="font-bold font-mono truncate">{line.name}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0 font-mono text-[10px]">
+                          {line.running > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-500 font-black">
+                              {line.running} ON
+                            </span>
+                          )}
+                          {line.delayed > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-500 font-black">
+                              {line.delayed} TRIP
+                            </span>
+                          )}
+                          <span className="font-black text-blue-500">{line.active}</span>
                         </div>
                       </div>
-                    );
-                  })
-                )}
+                      <div className="w-full h-1.5 rounded-full bg-slate-300/40 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${line.delayed > 0 ? 'bg-rose-500' : 'bg-gradient-to-r from-amber-500 to-blue-600'}`}
+                          style={{ width: `${Math.min(100, Math.max(8, pct))}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
+        </div>
 
-          {/* ================= CENTER HUB: SYNCHRO MAIN INCOMER & BUSBAR ================= */}
-          <div className="lg:col-span-4 flex flex-col justify-between gap-3 order-1 lg:order-2">
-            <div className={`rounded-3xl border-2 border-blue-500/50 p-5 flex flex-col items-center justify-center text-center relative overflow-hidden flex-1 ${cardSurface}`}>
-              {/* Live Busbar Current Conduits */}
-              <svg
-                className="hidden lg:block absolute inset-0 w-full h-full pointer-events-none opacity-55"
-                viewBox="0 0 400 340"
-                preserveAspectRatio="none"
-              >
-                {/* Top Vertical Incomer Feed */}
-                <line x1="200" y1="0" x2="200" y2="65" stroke="#2563eb" strokeWidth="5" strokeDasharray="10 6">
-                  <animate attributeName="stroke-dashoffset" from="32" to="0" dur="0.9s" repeatCount="indefinite" />
-                </line>
-                {/* Left Power System Bus Connections */}
-                <path d="M 0 120 L 110 120 L 145 155" stroke="#f59e0b" strokeWidth="4" fill="none" strokeDasharray="12 6">
-                  <animate attributeName="stroke-dashoffset" from="0" to="36" dur="1.1s" repeatCount="indefinite" />
-                </path>
-                <path d="M 0 170 L 130 170" stroke="#2563eb" strokeWidth="5" fill="none" strokeDasharray="12 6">
-                  <animate attributeName="stroke-dashoffset" from="0" to="36" dur="1s" repeatCount="indefinite" />
-                </path>
-                <path d="M 0 220 L 110 220 L 145 185" stroke="#10b981" strokeWidth="4" fill="none" strokeDasharray="12 6">
-                  <animate attributeName="stroke-dashoffset" from="0" to="36" dur="1.1s" repeatCount="indefinite" />
-                </path>
+        {/* ================= CENTER PANEL: SYNCHRO MAIN INCOMER ACB & MASTER BUS ================= */}
+        <div className="lg:col-span-4 flex flex-col gap-3 order-1 lg:order-2 relative">
+          <div className="hidden lg:flex justify-center -mt-2 mb-0 pointer-events-none">
+            <span className="px-3 py-0.5 rounded-t-md bg-blue-600 text-white font-mono text-[9px] font-black tracking-widest shadow">
+              MAIN ACB INCOMER • 415V 3-PHASE
+            </span>
+          </div>
 
-                {/* Right Control System Bus Connections */}
-                <path d="M 400 120 L 290 120 L 255 155" stroke="#06b6d4" strokeWidth="3.5" fill="none" strokeDasharray="8 5">
-                  <animate attributeName="stroke-dashoffset" from="26" to="0" dur="1s" repeatCount="indefinite" />
-                </path>
-                <path d="M 400 170 L 270 170" stroke="#8b5cf6" strokeWidth="3.5" fill="none" strokeDasharray="8 5">
-                  <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
-                </path>
-                <path d="M 400 220 L 290 220 L 255 185" stroke="#f43f5e" strokeWidth="3.5" fill="none" strokeDasharray="8 5">
-                  <animate attributeName="stroke-dashoffset" from="26" to="0" dur="1.1s" repeatCount="indefinite" />
-                </path>
+          <div className={`rounded-2xl border-2 border-blue-500/60 p-5 flex flex-col items-center justify-center text-center relative overflow-hidden flex-1 ${panelBox}`}>
+            {/* Internal Busbar Mimic Lines */}
+            <svg className="hidden lg:block absolute inset-0 w-full h-full pointer-events-none opacity-40" viewBox="0 0 400 340" preserveAspectRatio="none">
+              <line x1="0" y1="170" x2="115" y2="170" stroke="#f59e0b" strokeWidth="5" strokeDasharray="10 6">
+                <animate attributeName="stroke-dashoffset" from="0" to="32" dur="1s" repeatCount="indefinite" />
+              </line>
+              <line x1="400" y1="170" x2="285" y2="170" stroke="#06b6d4" strokeWidth="5" strokeDasharray="10 6">
+                <animate attributeName="stroke-dashoffset" from="32" to="0" dur="1s" repeatCount="indefinite" />
+              </line>
+              <line x1="200" y1="275" x2="200" y2="340" stroke="#10b981" strokeWidth="6" strokeDasharray="10 6">
+                <animate attributeName="stroke-dashoffset" from="32" to="0" dur="0.8s" repeatCount="indefinite" />
+              </line>
+            </svg>
 
-                {/* Bottom Outgoing Feeder Trunk to Target vs Actual Bus */}
-                <line x1="200" y1="275" x2="200" y2="340" stroke="#10b981" strokeWidth="5" strokeDasharray="10 6">
-                  <animate attributeName="stroke-dashoffset" from="32" to="0" dur="0.9s" repeatCount="indefinite" />
-                </line>
-              </svg>
-
-              <span className="px-3 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-widest bg-blue-600/10 text-blue-600 border border-blue-500/25 mb-3 relative z-10">
-                MAIN INCOMER • MASTER BUSBAR
+            {/* R-Y-B Phase Indicator LEDs */}
+            <div className="flex items-center gap-2 mb-3 relative z-10">
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/15 border border-red-500/40 text-[9px] font-mono font-black text-red-500">
+                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" /> R-PH
               </span>
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[9px] font-mono font-black text-amber-500">
+                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" /> Y-PH
+              </span>
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded bg-blue-500/15 border border-blue-500/40 text-[9px] font-mono font-black text-blue-500">
+                <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" /> B-PH
+              </span>
+            </div>
 
-              {/* Center Synchro Logo */}
-              <div className="relative z-10 w-28 h-28 sm:w-32 sm:h-32 rounded-3xl bg-white p-3 shadow-xl border-4 border-blue-500/35 flex items-center justify-center mb-3">
-                <div className="absolute -inset-2 rounded-[28px] border-2 border-dashed border-amber-500/45 animate-pulse pointer-events-none" />
-                <Image
-                  src="/synchro-logo.png"
-                  alt="Synchro Electricals"
-                  width={112}
-                  height={112}
-                  className="object-contain"
-                  priority
-                />
+            {/* Center Synchro Logo Switchgear Bezel */}
+            <div className="relative z-10 w-28 h-28 sm:w-32 sm:h-32 rounded-2xl bg-white p-3 shadow-xl border-4 border-slate-700 flex items-center justify-center mb-3">
+              <div className="absolute -inset-2 rounded-3xl border-2 border-dashed border-blue-500/50 animate-pulse pointer-events-none" />
+              <Image
+                src="/synchro-logo.png"
+                alt="Synchro Electricals"
+                width={112}
+                height={112}
+                className="object-contain"
+                priority
+              />
+            </div>
+
+            <h2 className="text-base sm:text-xl font-black tracking-wider font-mono uppercase relative z-10">
+              SYNCHRO ELECTRICALS
+            </h2>
+            <p className="text-[11px] text-slate-500 font-mono font-bold relative z-10">
+              POWER SYSTEM &amp; CONTROL SYSTEM BUS
+            </p>
+
+            {/* 4 Digital Panel Meters */}
+            <div className="grid grid-cols-2 gap-2 w-full mt-4 relative z-10">
+              <div className={`p-2.5 rounded-xl ${meterReadout}`}>
+                <span className="text-[9px] font-mono font-bold uppercase text-slate-500 block">TOTAL PANELS</span>
+                <span className="text-lg font-mono font-black text-blue-500">{prodStats.totalPanels}</span>
               </div>
-
-              <h2 className="text-base sm:text-xl font-extrabold tracking-tight relative z-10">
-                SYNCHRO ELECTRICALS
-              </h2>
-              <p className="text-[11px] text-slate-500 font-semibold relative z-10">
-                Power System &amp; Control System Bus Hub
-              </p>
-
-              {/* Center Busbar Summary Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2 w-full mt-4 relative z-10">
-                <div className={`p-2.5 rounded-xl border ${subSurface}`}>
-                  <span className="text-[9px] font-bold uppercase text-slate-500 block">Panels</span>
-                  <span className="text-lg font-extrabold text-blue-600">{prodStats.totalPanels}</span>
-                </div>
-                <div className={`p-2.5 rounded-xl border ${subSurface}`}>
-                  <span className="text-[9px] font-bold uppercase text-slate-500 block">Target Achv</span>
-                  <span className={`text-lg font-extrabold ${processTargetRows.overallPct >= 80 ? 'text-emerald-600' : 'text-amber-600'}`}>
-                    {processTargetRows.overallPct}%
-                  </span>
-                </div>
-                <div className={`p-2.5 rounded-xl border ${subSurface}`}>
-                  <span className="text-[9px] font-bold uppercase text-slate-500 block">QC Pass Rate</span>
-                  <span className="text-lg font-extrabold text-emerald-600">{qcStats.passRate}%</span>
-                </div>
-                <div className={`p-2.5 rounded-xl border ${subSurface}`}>
-                  <span className="text-[9px] font-bold uppercase text-slate-500 block">Active Alerts</span>
-                  <span
-                    className={`text-lg font-extrabold ${
-                      activeQCAlerts.length + prodStats.delayed.length > 0 ? 'text-rose-600' : 'text-emerald-600'
-                    }`}
-                  >
-                    {activeQCAlerts.length + prodStats.delayed.length}
-                  </span>
-                </div>
+              <div className={`p-2.5 rounded-xl ${meterReadout}`}>
+                <span className="text-[9px] font-mono font-bold uppercase text-slate-500 block">TARGET ACHV</span>
+                <span className={`text-lg font-mono font-black ${processTargetRows.overallPct >= 80 ? 'text-emerald-500' : 'text-amber-500'}`}>
+                  {processTargetRows.overallPct}%
+                </span>
+              </div>
+              <div className={`p-2.5 rounded-xl ${meterReadout}`}>
+                <span className="text-[9px] font-mono font-bold uppercase text-slate-500 block">QC PASS RATE</span>
+                <span className="text-lg font-mono font-black text-emerald-500">{qcStats.passRate}%</span>
+              </div>
+              <div className={`p-2.5 rounded-xl ${meterReadout}`}>
+                <span className="text-[9px] font-mono font-bold uppercase text-slate-500 block">SYSTEM TRIPS</span>
+                <span
+                  className={`text-lg font-mono font-black ${
+                    activeQCAlerts.length + prodStats.delayed.length > 0 ? 'text-rose-500' : 'text-emerald-500'
+                  }`}
+                >
+                  {activeQCAlerts.length + prodStats.delayed.length}
+                </span>
               </div>
             </div>
           </div>
+        </div>
 
-          {/* ================= RIGHT BRANCH: CONTROL SYSTEM (QC & INTERLOCKS) ================= */}
-          <div className="lg:col-span-4 flex flex-col gap-3 order-3">
-            <div className={`rounded-2xl border-2 border-cyan-500/50 p-3.5 relative overflow-hidden ${cardSurface}`}>
-              <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-cyan-500 via-violet-500 to-rose-500" />
-              <div className="flex items-center justify-between">
+        {/* ================= RIGHT PANEL: CONTROL SYSTEM (QC & RELAYS) ================= */}
+        <div className="lg:col-span-4 flex flex-col gap-3 order-3 relative">
+          <div className="hidden lg:flex justify-center -mt-2 mb-0 pointer-events-none">
+            <span className="px-3 py-0.5 rounded-t-md bg-cyan-500 text-slate-950 font-mono text-[9px] font-black tracking-widest shadow">
+              CONTROL • 24V DC RELAY BUS
+            </span>
+          </div>
+
+          <div className={`rounded-2xl p-3.5 relative overflow-hidden flex-1 flex flex-col justify-between ${panelBox}`}>
+            <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-cyan-500 via-violet-500 to-rose-500" />
+            <div>
+              <div className="flex items-center justify-between pt-1">
                 <div className="flex items-center gap-2">
-                  <span className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-600">
+                  <span className="w-8 h-8 rounded-lg bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-500">
                     <Microscope className="w-4 h-4" />
                   </span>
                   <div>
-                    <span className="text-[10px] font-extrabold uppercase tracking-widest text-cyan-600 block">
-                      CONTROL SYSTEM • 24V SIGNAL BUS
+                    <span className="text-[10px] font-mono font-black uppercase tracking-widest text-cyan-500 block">
+                      CONTROL SYSTEM • 24V BUS
                     </span>
-                    <h2 className="text-sm font-extrabold">QC Protection &amp; Interlock Relays</h2>
+                    <h2 className="text-sm font-extrabold">QC Protection &amp; Interlocks</h2>
                   </div>
                 </div>
                 <button
                   onClick={() => onNavigateTab('qc-management')}
-                  className="text-[11px] font-bold text-cyan-600 hover:underline flex items-center gap-0.5"
+                  className="text-[11px] font-mono font-bold text-cyan-500 hover:underline flex items-center gap-0.5"
                 >
                   QC <ArrowRight className="w-3 h-3" />
                 </button>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2 mt-3">
-                <div className={`p-2.5 rounded-xl border ${subSurface}`}>
-                  <span className="text-[10px] font-bold text-slate-500 uppercase block">QC Inspected</span>
-                  <span className="text-xl font-extrabold text-cyan-600">{qcStats.totalInspected}</span>
-                  <span className="text-[10px] text-slate-500 font-semibold block">
-                    {qcMetrics?.logs.length || 0} Logs
+                <div className={`p-2.5 rounded-xl ${meterReadout}`}>
+                  <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">QC INSPECTED</span>
+                  <span className="text-xl font-mono font-black text-cyan-500">{qcStats.totalInspected}</span>
+                  <span className="text-[10px] font-mono text-slate-500 font-bold block">
+                    {qcMetrics?.logs.length || 0} LOGS
                   </span>
                 </div>
-                <div className={`p-2.5 rounded-xl border ${subSurface}`}>
-                  <span className="text-[10px] font-bold text-slate-500 uppercase block">Pass / Defect</span>
-                  <span className="text-xl font-extrabold text-emerald-600">{qcStats.passRate}%</span>
-                  <span className="text-[10px] text-rose-600 font-bold block">
-                    {qcStats.totalDefects} Defects ({qcStats.defectRate}%)
+                <div className={`p-2.5 rounded-xl ${meterReadout}`}>
+                  <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">PASS / DEFECT</span>
+                  <span className="text-xl font-mono font-black text-emerald-500">{qcStats.passRate}%</span>
+                  <span className="text-[10px] font-mono text-rose-500 font-bold block">
+                    {qcStats.totalDefects} DEF ({qcStats.defectRate}%)
                   </span>
                 </div>
                 <div
                   onClick={() => onNavigateTab('qc-management')}
-                  className={`p-2.5 rounded-xl border cursor-pointer hover:border-amber-400 transition ${subSurface}`}
+                  className={`p-2.5 rounded-xl cursor-pointer hover:border-amber-500 transition ${meterReadout}`}
                 >
-                  <span className="text-[10px] font-bold text-slate-500 uppercase block">QC Ready Queue</span>
-                  <span className="text-xl font-extrabold text-amber-600">{qcReadyPanels.length}</span>
-                  <span className="text-[10px] text-slate-500 font-semibold block">Awaiting F-QC-04</span>
+                  <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">QC READY</span>
+                  <span className="text-xl font-mono font-black text-amber-500">{qcReadyPanels.length}</span>
+                  <span className="text-[10px] font-mono text-slate-500 font-bold block">AWAIT F-QC-04</span>
                 </div>
                 <div
                   onClick={() => onNavigateTab('rework-register')}
-                  className={`p-2.5 rounded-xl border cursor-pointer hover:border-rose-400 transition ${subSurface}`}
+                  className={`p-2.5 rounded-xl cursor-pointer hover:border-rose-500 transition ${meterReadout}`}
                 >
-                  <span className="text-[10px] font-bold text-slate-500 uppercase block">QC Trip Alerts</span>
-                  <span className={`text-xl font-extrabold ${activeQCAlerts.length > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                  <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">RELAY TRIPS</span>
+                  <span className={`text-xl font-mono font-black ${activeQCAlerts.length > 0 ? 'text-rose-500' : 'text-emerald-500'}`}>
                     {activeQCAlerts.length}
                   </span>
-                  <span className="text-[10px] text-slate-500 font-semibold block">
-                    {qcStats.sentToQCRecheck} In Re-Check
+                  <span className="text-[10px] font-mono text-slate-500 font-bold block">
+                    {qcStats.sentToQCRecheck} RE-CHECK
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* QC Ready & Rework Trip Relay Box */}
-            <div className={`rounded-2xl border p-3.5 flex-1 space-y-3 ${cardSurface}`}>
+            {/* Interlock Relays */}
+            <div className="mt-3 pt-3 border-t border-slate-300/60 space-y-2.5">
               <div>
-                <div className="flex items-center justify-between mb-1.5">
+                <div className="flex items-center justify-between mb-1">
                   <div className="flex items-center gap-1.5">
-                    <Bell className="w-4 h-4 text-amber-600" />
-                    <h3 className="text-xs font-extrabold uppercase tracking-wider">Final QC Ready Feed</h3>
+                    <Bell className="w-3.5 h-3.5 text-amber-500" />
+                    <h3 className="text-[11px] font-mono font-black uppercase tracking-wider">F-QC-04 Ready Relay</h3>
                   </div>
-                  <span className="text-[10px] font-bold text-amber-600">{qcReadyPanels.length} Waiting</span>
+                  <span className="text-[10px] font-mono font-bold text-amber-500">{qcReadyPanels.length} QUEUED</span>
                 </div>
                 {qcReadyPanels.length === 0 ? (
-                  <p className={`text-xs p-2.5 rounded-xl border text-center text-slate-500 ${subSurface}`}>
-                    All labeled panels have cleared Final QC.
+                  <p className={`text-[11px] font-mono p-2 rounded-lg text-center text-slate-500 ${meterReadout}`}>
+                    ALL LABELED PANELS CLEARED
                   </p>
                 ) : (
-                  <div className="space-y-1.5">
-                    {qcReadyPanels.slice(0, 3).map((jc) => (
+                  <div className="space-y-1">
+                    {qcReadyPanels.slice(0, 2).map((jc) => (
                       <div
                         key={jc.id}
                         onClick={() => (onOpenPanelWizard ? onOpenPanelWizard(jc.job_card_no) : onNavigateTab('qc-management'))}
-                        className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 cursor-pointer hover:border-amber-400 transition text-xs ${subSurface}`}
+                        className={`px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 cursor-pointer hover:border-amber-500 transition text-xs ${meterReadout}`}
                       >
-                        <div className="min-w-0">
-                          <span className="font-mono font-bold text-blue-600">{jc.job_card_no}</span>
+                        <div className="min-w-0 font-mono">
+                          <span className="font-bold text-blue-500">{jc.job_card_no}</span>
                           <span className="text-slate-500 ml-1.5 truncate">{jc.product_name}</span>
                         </div>
-                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 text-[10px] font-bold shrink-0">
-                          F-QC-04
+                        <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500 text-[9px] font-mono font-black shrink-0">
+                          READY
                         </span>
                       </div>
                     ))}
@@ -894,41 +907,41 @@ export function MasterDashboardView({
                 )}
               </div>
 
-              <div className="pt-2 border-t border-slate-200/70">
-                <div className="flex items-center justify-between mb-1.5">
+              <div>
+                <div className="flex items-center justify-between mb-1">
                   <div className="flex items-center gap-1.5">
-                    <ShieldAlert className="w-4 h-4 text-rose-600" />
-                    <h3 className="text-xs font-extrabold uppercase tracking-wider">QC Trip / Rework Loop</h3>
+                    <ShieldAlert className="w-3.5 h-3.5 text-rose-500" />
+                    <h3 className="text-[11px] font-mono font-black uppercase tracking-wider">Rework Interlock Loop</h3>
                   </div>
-                  <span className="text-[10px] font-bold text-slate-500">
-                    {qcStats.verifiedOK} OK • {qcStats.pendingDefects} Open
+                  <span className="text-[10px] font-mono font-bold text-slate-500">
+                    {qcStats.verifiedOK} OK • {qcStats.pendingDefects} OPEN
                   </span>
                 </div>
                 {activeQCAlerts.length === 0 ? (
-                  <div className={`p-2.5 rounded-xl border text-xs flex items-center gap-2 text-emerald-600 font-semibold ${subSurface}`}>
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>Zero active QC rework trip alerts.</span>
+                  <div className={`p-2 rounded-lg text-[11px] font-mono flex items-center gap-2 text-emerald-500 font-bold ${meterReadout}`}>
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>NO ACTIVE RELAY TRIPS</span>
                   </div>
                 ) : (
-                  <div className="space-y-1.5">
-                    {activeQCAlerts.slice(0, 3).map((al) => (
+                  <div className="space-y-1">
+                    {activeQCAlerts.slice(0, 2).map((al) => (
                       <div
                         key={al.id}
                         onClick={() => onNavigateTab('rework-register')}
-                        className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 cursor-pointer hover:border-rose-400 transition text-xs ${subSurface}`}
+                        className={`px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 cursor-pointer hover:border-rose-500 transition text-xs ${meterReadout}`}
                       >
-                        <div className="min-w-0">
-                          <span className="font-mono font-bold text-rose-600">{al.job_card_no}</span>
+                        <div className="min-w-0 font-mono">
+                          <span className="font-bold text-rose-500">{al.job_card_no}</span>
                           <span className="text-slate-500 ml-1.5 truncate">{al.reason || al.item_name}</span>
                         </div>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black shrink-0 ${
                             al.floor_status === 'sent_to_qc'
-                              ? 'bg-blue-500/15 text-blue-600'
-                              : 'bg-rose-500/15 text-rose-600'
+                              ? 'bg-blue-500/20 text-blue-500'
+                              : 'bg-rose-500/20 text-rose-500'
                           }`}
                         >
-                          {al.floor_status === 'sent_to_qc' ? 'QC Re-Check' : 'Fix Needed'}
+                          {al.floor_status === 'sent_to_qc' ? 'RE-CHECK' : 'TRIP'}
                         </span>
                       </div>
                     ))}
@@ -940,25 +953,48 @@ export function MasterDashboardView({
         </div>
       </div>
 
-      {/* ==================== TARGET VS ACTUAL PRODUCTION BY PROCESS ==================== */}
-      <div className={`rounded-2xl border-2 border-emerald-500/40 p-4 relative overflow-hidden ${cardSurface}`}>
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 via-emerald-500 to-cyan-500" />
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+      {/* ==================== DASHED BUSBAR DROPS FROM TOP 3 PANELS -> PROCESS TARGET PANEL ==================== */}
+      <div className="hidden lg:block pointer-events-none my-0">
+        <svg className="w-full h-12 block" viewBox="0 0 1200 48" preserveAspectRatio="none">
+          {/* Drops from Left, Center, Right panels */}
+          <line x1="190" y1="0" x2="190" y2="24" stroke="#f59e0b" strokeWidth="4" strokeDasharray="8 5">
+            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
+          </line>
+          <line x1="600" y1="0" x2="600" y2="48" stroke="#10b981" strokeWidth="6" strokeDasharray="8 5">
+            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.8s" repeatCount="indefinite" />
+          </line>
+          <line x1="1010" y1="0" x2="1010" y2="24" stroke="#06b6d4" strokeWidth="4" strokeDasharray="8 5">
+            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
+          </line>
+          {/* Collector Horizontal Bus */}
+          <line x1="190" y1="24" x2="1010" y2="24" stroke="#10b981" strokeWidth="4" strokeDasharray="10 6">
+            <animate attributeName="stroke-dashoffset" from="0" to="32" dur="1.1s" repeatCount="indefinite" />
+          </line>
+          <circle cx="190" cy="24" r="6" fill="#f59e0b" />
+          <circle cx="600" cy="24" r="8" fill="#10b981" stroke="#ffffff" strokeWidth="2.5" />
+          <circle cx="1010" cy="24" r="6" fill="#06b6d4" />
+        </svg>
+      </div>
+
+      {/* ==================== TARGET VS ACTUAL PRODUCTION (BY PROCESS) PANEL ==================== */}
+      <div className={`rounded-2xl border-2 border-emerald-500/50 p-4 relative overflow-hidden mt-3 lg:mt-0 ${panelBox}`}>
+        <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-amber-500 via-emerald-500 to-cyan-500" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3 pt-1">
           <div className="flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 shrink-0">
+            <span className="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-500 shrink-0">
               <Target className="w-5 h-5" />
             </span>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm sm:text-base font-extrabold tracking-tight">
-                  TARGET VS ACTUAL PRODUCTION (BY PROCESS)
+                <h3 className="text-sm sm:text-base font-black font-mono uppercase tracking-tight">
+                  PROCESS BUS • TARGET VS ACTUAL PRODUCTION
                 </h3>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-600 border border-emerald-500/30">
+                <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-black bg-emerald-500/20 text-emerald-500 border border-emerald-500/40">
                   {processTargetRows.totalActual} / {processTargetRows.totalTarget} ({processTargetRows.overallPct}%)
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium">
-                {dateRange.daysCount} day{dateRange.daysCount > 1 ? 's' : ''} window • Targets configured by Production per process stage
+              <p className="text-[11px] text-slate-500 font-mono">
+                {dateRange.daysCount} day{dateRange.daysCount > 1 ? 's' : ''} window • Synced via Supabase (Last set by: {targetsUpdatedBy})
               </p>
             </div>
           </div>
@@ -969,10 +1005,10 @@ export function MasterDashboardView({
                 setDraftTargets({ ...processTargets });
                 setIsTargetModalOpen(true);
               }}
-              className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition whitespace-nowrap self-start sm:self-auto"
+              className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-mono font-bold flex items-center gap-1.5 shadow-sm transition whitespace-nowrap self-start sm:self-auto"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Set Process Targets</span>
+              <span>SET PROCESS TARGETS</span>
             </button>
           )}
         </div>
@@ -981,43 +1017,37 @@ export function MasterDashboardView({
           {processTargetRows.rows.map((row) => {
             const statusColor =
               row.pct >= 100
-                ? 'text-emerald-600 bg-emerald-500/15 border-emerald-500/30'
+                ? 'text-emerald-500 bg-emerald-500/15 border-emerald-500/40'
                 : row.pct >= 60
-                ? 'text-amber-600 bg-amber-500/15 border-amber-500/30'
-                : 'text-rose-600 bg-rose-500/15 border-rose-500/30';
+                ? 'text-amber-500 bg-amber-500/15 border-amber-500/40'
+                : 'text-rose-500 bg-rose-500/15 border-rose-500/40';
             const barColor =
-              row.pct >= 100
-                ? 'bg-emerald-500'
-                : row.pct >= 60
-                ? 'bg-amber-500'
-                : 'bg-rose-500';
+              row.pct >= 100 ? 'bg-emerald-500' : row.pct >= 60 ? 'bg-amber-500' : 'bg-rose-500';
 
             return (
-              <div key={row.idx} className={`p-3 rounded-xl border space-y-2 ${subSurface}`}>
+              <div key={row.idx} className={`p-3 rounded-xl space-y-2 ${meterReadout}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase block">
-                      Process {row.idx + 1}
+                    <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">
+                      FEEDER {String(row.idx + 1).padStart(2, '0')}
                     </span>
                     <h4 className="text-xs font-extrabold truncate">{row.name}</h4>
                   </div>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${statusColor}`}>
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-black border shrink-0 ${statusColor}`}>
                     {row.pct}%
                   </span>
                 </div>
 
-                <div className="flex items-baseline justify-between text-xs">
+                <div className="flex items-baseline justify-between text-xs font-mono">
                   <div>
-                    <span className="text-slate-500 font-semibold">Actual: </span>
-                    <span className="text-base font-extrabold text-blue-600">{row.actual}</span>
+                    <span className="text-slate-500">ACT: </span>
+                    <span className="text-base font-black text-blue-500">{row.actual}</span>
                     <span className="text-slate-400 font-bold"> / {row.target}</span>
                   </div>
-                  <span className="text-[10px] font-bold text-slate-500">
-                    {row.wip} WIP Now
-                  </span>
+                  <span className="text-[10px] font-bold text-slate-500">{row.wip} WIP</span>
                 </div>
 
-                <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                <div className="w-full h-2 rounded-full bg-slate-300/40 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${barColor}`}
                     style={{ width: `${Math.min(100, Math.max(4, row.pct))}%` }}
@@ -1029,23 +1059,37 @@ export function MasterDashboardView({
         </div>
       </div>
 
-      {/* ==================== BOTTOM LIVE SYSTEM FEEDS ==================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {/* ==================== DASHED OUTGOING BUS DROPS -> BOTTOM TELEMETRY TABLES ==================== */}
+      <div className="hidden lg:block pointer-events-none my-0">
+        <svg className="w-full h-11 block" viewBox="0 0 1200 44" preserveAspectRatio="none">
+          <line x1="300" y1="0" x2="300" y2="44" stroke="#f59e0b" strokeWidth="4" strokeDasharray="8 5">
+            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
+          </line>
+          <line x1="900" y1="0" x2="900" y2="44" stroke="#06b6d4" strokeWidth="4" strokeDasharray="8 5">
+            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
+          </line>
+          <circle cx="300" cy="4" r="5" fill="#f59e0b" />
+          <circle cx="900" cy="4" r="5" fill="#06b6d4" />
+        </svg>
+      </div>
+
+      {/* ==================== BOTTOM LIVE SYSTEM FEED TABLES ==================== */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-3 lg:mt-0">
         {/* Power System Live Feed */}
-        <div className={`rounded-2xl border p-4 ${cardSurface}`}>
+        <div className={`rounded-2xl p-4 ${panelBox}`}>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <Activity className="w-4 h-4 text-amber-600" />
-              <h3 className="text-xs sm:text-sm font-extrabold uppercase tracking-wider">
-                Power System Feed — Active Shop Floor Panels
+              <Activity className="w-4 h-4 text-amber-500" />
+              <h3 className="text-xs sm:text-sm font-mono font-black uppercase tracking-wider">
+                POWER SYSTEM FEED • ACTIVE FLOOR PANELS
               </h3>
             </div>
-            <span className="text-[11px] font-bold text-blue-600">{prodStats.activeFloor.length} Active</span>
+            <span className="text-[11px] font-mono font-black text-blue-500">{prodStats.activeFloor.length} LIVE</span>
           </div>
 
           <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
             {prodStats.activeFloor.length === 0 ? (
-              <p className="text-xs text-slate-500 py-6 text-center">No active shop floor panels in selected period.</p>
+              <p className="text-xs font-mono text-slate-500 py-6 text-center">NO ACTIVE FLOOR PANELS IN PERIOD</p>
             ) : (
               prodStats.activeFloor.slice(0, 8).map((jc) => {
                 const isRunning = prodStats.activeTimerIds.has(jc.id);
@@ -1053,30 +1097,30 @@ export function MasterDashboardView({
                   <div
                     key={jc.id}
                     onClick={() => (onOpenPanelWizard ? onOpenPanelWizard(jc.job_card_no) : onNavigateTab('assembly-lines'))}
-                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer hover:border-blue-400 transition text-xs ${subSurface}`}
+                    className={`p-2.5 rounded-xl flex items-center justify-between gap-2 cursor-pointer hover:border-blue-500 transition text-xs ${meterReadout}`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-mono font-bold text-blue-600">{jc.job_card_no}</span>
+                        <span className="font-mono font-black text-blue-500">{jc.job_card_no}</span>
                         <span className="font-bold truncate">{jc.product_name}</span>
                         {isRunning && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 text-[9px] font-extrabold">
-                            POWER ON
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-500 text-[9px] font-mono font-black">
+                            ENERGIZED
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500 truncate">
-                        {jc.assemblyLine || jc.assembly_line} • Stage {(jc.current_stage_idx || 0) + 1}: {jc.current_stage}
+                      <p className="text-[11px] font-mono text-slate-500 truncate">
+                        {jc.assemblyLine || jc.assembly_line} • STG {(jc.current_stage_idx || 0) + 1}: {jc.current_stage}
                       </p>
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-black border shrink-0 ${
                         jc.status === 'delayed'
-                          ? 'bg-rose-500/15 text-rose-600 border-rose-500/30'
-                          : 'bg-blue-500/15 text-blue-600 border-blue-500/30'
+                          ? 'bg-rose-500/20 text-rose-500 border-rose-500/40'
+                          : 'bg-blue-500/20 text-blue-500 border-blue-500/40'
                       }`}
                     >
-                      {jc.status === 'delayed' ? 'Delayed' : `Qty ${jc.lot_qty}`}
+                      {jc.status === 'delayed' ? 'TRIP' : `QTY ${jc.lot_qty}`}
                     </span>
                   </div>
                 );
@@ -1086,48 +1130,48 @@ export function MasterDashboardView({
         </div>
 
         {/* Control System Live Signal */}
-        <div className={`rounded-2xl border p-4 ${cardSurface}`}>
+        <div className={`rounded-2xl p-4 ${panelBox}`}>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <Gauge className="w-4 h-4 text-cyan-600" />
-              <h3 className="text-xs sm:text-sm font-extrabold uppercase tracking-wider">
-                Control System Signal — Latest QC Inspections
+              <Gauge className="w-4 h-4 text-cyan-500" />
+              <h3 className="text-xs sm:text-sm font-mono font-black uppercase tracking-wider">
+                CONTROL SYSTEM SIGNAL • LATEST QC LOGS
               </h3>
             </div>
-            <span className="text-[11px] font-bold text-cyan-600">{latestQCRecords.length} Recent</span>
+            <span className="text-[11px] font-mono font-black text-cyan-500">{latestQCRecords.length} RECENT</span>
           </div>
 
           <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
             {latestQCRecords.length === 0 ? (
-              <p className="text-xs text-slate-500 py-6 text-center">No QC inspection records in selected period.</p>
+              <p className="text-xs font-mono text-slate-500 py-6 text-center">NO QC RECORDS IN SELECTED PERIOD</p>
             ) : (
               latestQCRecords.map((q, idx) => (
                 <div
                   key={q.id || idx}
                   onClick={() => onNavigateTab('qc-management')}
-                  className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer hover:border-cyan-400 transition text-xs ${subSurface}`}
+                  className={`p-2.5 rounded-xl flex items-center justify-between gap-2 cursor-pointer hover:border-cyan-500 transition text-xs ${meterReadout}`}
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-mono font-bold text-cyan-600">
+                      <span className="font-mono font-black text-cyan-500">
                         {q.serial_no || q.job_card_no || '—'}
                       </span>
                       <span className="font-bold truncate">{q.item_name}</span>
                     </div>
-                    <p className="text-[11px] text-slate-500 truncate">
+                    <p className="text-[11px] font-mono text-slate-500 truncate">
                       {q.log_date} • {q.stage} • {q.employee_name || 'QC'}
                     </p>
                   </div>
                   <span
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                    className={`px-2.5 py-0.5 rounded text-[10px] font-mono font-black border shrink-0 ${
                       q.status === 'Accepted'
-                        ? 'bg-emerald-500/15 text-emerald-600 border-emerald-500/30'
+                        ? 'bg-emerald-500/20 text-emerald-500 border-emerald-500/40'
                         : q.status === 'Rework'
-                        ? 'bg-amber-500/15 text-amber-600 border-amber-500/30'
-                        : 'bg-rose-500/15 text-rose-600 border-rose-500/30'
+                        ? 'bg-amber-500/20 text-amber-500 border-amber-500/40'
+                        : 'bg-rose-500/20 text-rose-500 border-rose-500/40'
                     }`}
                   >
-                    {q.status}
+                    {q.status.toUpperCase()}
                   </span>
                 </div>
               ))
@@ -1136,39 +1180,38 @@ export function MasterDashboardView({
         </div>
       </div>
 
-      {/* ==================== SET PROCESS TARGETS MODAL (PRODUCTION) ==================== */}
+      {/* ==================== SET PROCESS TARGETS MODAL (SUPABASE SYNCED) ==================== */}
       {isTargetModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className={`w-full max-w-xl rounded-3xl border shadow-2xl overflow-hidden ${cardSurface}`}>
-            <div className="p-4 sm:p-5 border-b border-slate-200/80 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className={`w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden ${panelBox}`}>
+            <div className="p-4 sm:p-5 border-b border-slate-300/60 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Target className="w-5 h-5 text-blue-600" />
+                <Target className="w-5 h-5 text-blue-500" />
                 <div>
-                  <h3 className="text-sm sm:text-base font-extrabold">Set Daily Process Targets</h3>
-                  <p className="text-[11px] text-slate-500">
-                    Configure daily target panels/items for each production process
+                  <h3 className="text-sm sm:text-base font-black font-mono uppercase">Set Daily Process Targets</h3>
+                  <p className="text-[11px] text-slate-500 font-mono">
+                    Saved directly to Supabase • Syncs to MD Office TV &amp; Shop Floor
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setIsTargetModalOpen(false)}
-                className="p-1.5 rounded-xl hover:bg-slate-200/50 transition"
+                className="p-1.5 rounded-lg hover:bg-slate-200/50 transition"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="p-4 sm:p-5 space-y-3 max-h-[65vh] overflow-y-auto">
-              {/* Quick Apply All */}
-              <div className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${subSurface}`}>
-                <span className="text-xs font-bold">Quick Apply All Processes:</span>
+              <div className={`p-3 rounded-xl flex items-center justify-between gap-2 ${meterReadout}`}>
+                <span className="text-xs font-mono font-bold">Quick Apply All Processes:</span>
                 <div className="flex items-center gap-2">
                   <input
                     type="number"
                     min={0}
                     value={bulkTargetValue}
                     onChange={(e) => setBulkTargetValue(e.target.value)}
-                    className={`w-20 px-2.5 py-1 rounded-lg border text-xs font-bold text-center ${subSurface}`}
+                    className={`w-20 px-2.5 py-1 rounded-lg text-xs font-mono font-bold text-center ${meterReadout}`}
                   />
                   <button
                     onClick={() => {
@@ -1179,22 +1222,23 @@ export function MasterDashboardView({
                       });
                       setDraftTargets(next);
                     }}
-                    className="px-3 py-1 rounded-lg bg-slate-800 text-white text-xs font-bold hover:bg-slate-700 transition"
+                    className="px-3 py-1 rounded-lg bg-slate-800 text-white text-xs font-mono font-bold hover:bg-slate-700 transition"
                   >
-                    Apply All
+                    APPLY ALL
                   </button>
                 </div>
               </div>
 
-              {/* Per-Process Rows */}
               <div className="space-y-2">
                 {PRODUCTION_STAGES.map((st, idx) => (
                   <div
                     key={idx}
-                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 ${subSurface}`}
+                    className={`p-2.5 rounded-xl flex items-center justify-between gap-3 ${meterReadout}`}
                   >
                     <div className="min-w-0">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase">Stage {idx + 1}</span>
+                      <span className="text-[10px] font-mono font-bold text-slate-500 uppercase">
+                        FEEDER {String(idx + 1).padStart(2, '0')}
+                      </span>
                       <p className="text-xs font-bold truncate">{st.name}</p>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -1208,28 +1252,29 @@ export function MasterDashboardView({
                             [idx]: Math.max(0, Number(e.target.value) || 0),
                           }))
                         }
-                        className={`w-20 px-2.5 py-1.5 rounded-xl border text-xs font-extrabold text-center ${subSurface}`}
+                        className={`w-20 px-2.5 py-1.5 rounded-lg text-xs font-mono font-black text-center ${meterReadout}`}
                       />
-                      <span className="text-[10px] font-semibold text-slate-500">/ day</span>
+                      <span className="text-[10px] font-mono font-semibold text-slate-500">/ day</span>
                     </div>
                   </div>
                 ))}
               </div>
             </div>
 
-            <div className="p-4 border-t border-slate-200/80 flex items-center justify-end gap-2">
+            <div className="p-4 border-t border-slate-300/60 flex items-center justify-end gap-2">
               <button
                 onClick={() => setIsTargetModalOpen(false)}
-                className={`px-4 py-2 rounded-xl border text-xs font-bold ${subSurface}`}
+                className={`px-4 py-2 rounded-lg text-xs font-mono font-bold ${meterReadout}`}
               >
-                Cancel
+                CANCEL
               </button>
               <button
                 onClick={handleSaveTargets}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
+                disabled={isSavingTargets}
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-mono font-bold flex items-center gap-1.5 shadow-sm transition"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>Save Targets</span>
+                <span>{isSavingTargets ? 'SAVING...' : 'SAVE TO SUPABASE'}</span>
               </button>
             </div>
           </div>
