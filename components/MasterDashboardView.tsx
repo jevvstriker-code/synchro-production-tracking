@@ -443,7 +443,7 @@ export function MasterDashboardView({
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-sm sm:text-lg font-black tracking-wider uppercase font-mono">
-                  PCC-01 • MASTER PLANT MIMIC PANEL
+                  SYNCHRO ELECTRICAL LIVE DASHBOARD
                 </h1>
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-black font-mono border ${
