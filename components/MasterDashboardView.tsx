@@ -479,7 +479,7 @@ export function MasterDashboardView({
                   }`}
                 >
                   <span className={`w-2 h-2 rounded-full ${timeMode === 'live' ? 'bg-emerald-500 animate-ping' : 'bg-blue-500'}`} />
-                  {timeMode === 'live' ? 'BUS ENERGIZED • LIVE' : 'HISTORICAL LOG'}
+                  {timeMode === 'live' ? 'LIVE PLANT STATUS' : 'DATE FILTERED'}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 font-mono font-semibold">
@@ -619,7 +619,7 @@ export function MasterDashboardView({
           {/* Top Terminal Block Lug */}
           <div className="hidden lg:flex justify-center -mt-1.5 mb-0 pointer-events-none shrink-0">
             <span className="px-3 py-0.5 rounded-t-md bg-amber-500 text-slate-950 font-mono text-[9px] font-black tracking-widest shadow">
-              INCOMER • R-Y-B PRODUCTION BUS
+              PRODUCTION &amp; ASSEMBLY
             </span>
           </div>
 
@@ -633,7 +633,7 @@ export function MasterDashboardView({
                   </span>
                   <div>
                     <span className="text-[9px] font-mono font-black uppercase tracking-widest text-amber-500 block">
-                      PRODUCTION BUS • 415V
+                      PRODUCTION DEPARTMENT
                     </span>
                     <h2 className="text-xs sm:text-sm font-extrabold">Assembly &amp; Dispatch Feeders</h2>
                   </div>
@@ -652,7 +652,7 @@ export function MasterDashboardView({
                   <span className="text-[9px] font-mono font-bold text-slate-500 uppercase block">ACTIVE FLOOR</span>
                   <span className="text-xl font-mono font-black text-blue-500">{prodStats.activeFloor.length}</span>
                   <span className="text-[10px] font-mono text-emerald-500 font-bold block">
-                    {prodStats.runningActiveCount} ENERGIZED
+                    {prodStats.runningActiveCount} RUNNING
                   </span>
                 </div>
                 <div className={`p-2.5 rounded-xl ${meterReadout}`}>
@@ -661,7 +661,7 @@ export function MasterDashboardView({
                     {prodStats.delayed.length}
                   </span>
                   <span className="text-[10px] font-mono text-slate-500 font-bold block">
-                    {prodStats.pausedActiveCount} STANDBY
+                    {prodStats.pausedActiveCount} PAUSED
                   </span>
                 </div>
                 <div
@@ -748,7 +748,7 @@ export function MasterDashboardView({
         <div className="lg:col-span-4 flex flex-col gap-1.5 order-1 lg:order-2 relative min-h-0">
           <div className="hidden lg:flex justify-center -mt-1.5 mb-0 pointer-events-none shrink-0">
             <span className="px-3 py-0.5 rounded-t-md bg-blue-600 text-white font-mono text-[9px] font-black tracking-widest shadow">
-              MAIN ACB INCOMER • 415V 3-PHASE
+              SYNCHRO MASTER HUB
             </span>
           </div>
 
@@ -766,16 +766,16 @@ export function MasterDashboardView({
               </line>
             </svg>
 
-            {/* R-Y-B Phase Indicator LEDs */}
+            {/* Live Status Indicator LEDs */}
             <div className="flex items-center gap-2 mb-3 relative z-10">
-              <span className="flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/15 border border-red-500/40 text-[9px] font-mono font-black text-red-500">
-                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" /> R-PH
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[9px] font-mono font-black text-amber-600">
+                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" /> PROD
               </span>
-              <span className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[9px] font-mono font-black text-amber-500">
-                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" /> Y-PH
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-[9px] font-mono font-black text-cyan-600">
+                <span className="w-2 h-2 rounded-full bg-cyan-500 animate-pulse" /> QC
               </span>
-              <span className="flex items-center gap-1 px-2 py-0.5 rounded bg-blue-500/15 border border-blue-500/40 text-[9px] font-mono font-black text-blue-500">
-                <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" /> B-PH
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-[9px] font-mono font-black text-emerald-600">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> LIVE
               </span>
             </div>
 
@@ -833,7 +833,7 @@ export function MasterDashboardView({
         <div className="lg:col-span-4 flex flex-col gap-1.5 order-3 relative min-h-0">
           <div className="hidden lg:flex justify-center -mt-1.5 mb-0 pointer-events-none shrink-0">
             <span className="px-3 py-0.5 rounded-t-md bg-cyan-500 text-slate-950 font-mono text-[9px] font-black tracking-widest shadow">
-              QUALITY • 24V RELAY BUS
+              QUALITY CONTROL (QC)
             </span>
           </div>
 
@@ -847,7 +847,7 @@ export function MasterDashboardView({
                   </span>
                   <div>
                     <span className="text-[9px] font-mono font-black uppercase tracking-widest text-cyan-500 block">
-                      QUALITY BUS • 24V RELAY
+                      QUALITY DEPARTMENT
                     </span>
                     <h2 className="text-xs sm:text-sm font-extrabold">QC Protection &amp; Interlocks</h2>
                   </div>
@@ -904,7 +904,7 @@ export function MasterDashboardView({
                 <div className="flex items-center justify-between mb-1">
                   <div className="flex items-center gap-1.5">
                     <Bell className="w-3.5 h-3.5 text-amber-500" />
-                    <h3 className="text-[11px] font-mono font-black uppercase tracking-wider">F-QC-04 Ready Relay</h3>
+                    <h3 className="text-[11px] font-mono font-black uppercase tracking-wider">Final QC Ready Queue</h3>
                   </div>
                   <span className="text-[10px] font-mono font-bold text-amber-500">{qcReadyPanels.length} QUEUED</span>
                 </div>
@@ -937,7 +937,7 @@ export function MasterDashboardView({
                 <div className="flex items-center justify-between mb-1">
                   <div className="flex items-center gap-1.5">
                     <ShieldAlert className="w-3.5 h-3.5 text-rose-500" />
-                    <h3 className="text-[11px] font-mono font-black uppercase tracking-wider">Rework Interlock Loop</h3>
+                    <h3 className="text-[11px] font-mono font-black uppercase tracking-wider">QC Rework &amp; Alerts</h3>
                   </div>
                   <span className="text-[10px] font-mono font-bold text-slate-500">
                     {qcStats.verifiedOK} OK • {qcStats.pendingDefects} OPEN
@@ -1130,7 +1130,7 @@ export function MasterDashboardView({
                         <span className="font-bold truncate">{jc.product_name}</span>
                         {isRunning && (
                           <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-500 text-[9px] font-mono font-black">
-                            ENERGIZED
+                            RUNNING
                           </span>
                         )}
                       </div>
