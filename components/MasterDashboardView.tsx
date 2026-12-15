@@ -569,46 +569,60 @@ export function MasterDashboardView({
         </div>
       </div>
 
-      {/* ==================== TOP BUSBAR CONNECTOR RAIL ==================== */}
+      {/* ==================== TOP GLOWING FLOW BUSBAR RAIL ==================== */}
       <div className="hidden lg:block pointer-events-none shrink-0">
-        <svg className="w-full h-7 block" viewBox="0 0 1200 56" preserveAspectRatio="none">
-          {/* Center Incomer Drop from Top Bar */}
-          <line x1="600" y1="0" x2="600" y2="28" stroke="#3b82f6" strokeWidth="6" strokeDasharray="8 5">
-            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
-          </line>
-          {/* Main Horizontal Copper Busbar Rail */}
-          <line x1="190" y1="28" x2="1010" y2="28" stroke={isDark ? '#334155' : '#94a3b8'} strokeWidth="12" strokeLinecap="round" />
-          {/* Left Branch: R-Y-B Power System Flow */}
-          <line x1="600" y1="23" x2="190" y2="23" stroke="#ef4444" strokeWidth="3" strokeDasharray="12 7">
-            <animate attributeName="stroke-dashoffset" from="0" to="38" dur="1.1s" repeatCount="indefinite" />
-          </line>
-          <line x1="600" y1="28" x2="190" y2="28" stroke="#f59e0b" strokeWidth="3" strokeDasharray="12 7">
-            <animate attributeName="stroke-dashoffset" from="0" to="38" dur="1.0s" repeatCount="indefinite" />
-          </line>
-          <line x1="600" y1="33" x2="190" y2="33" stroke="#2563eb" strokeWidth="3" strokeDasharray="12 7">
-            <animate attributeName="stroke-dashoffset" from="0" to="38" dur="1.2s" repeatCount="indefinite" />
-          </line>
-          {/* Right Branch: Control System Signal Flow */}
-          <line x1="600" y1="24" x2="1010" y2="24" stroke="#06b6d4" strokeWidth="3" strokeDasharray="10 6">
-            <animate attributeName="stroke-dashoffset" from="32" to="0" dur="0.95s" repeatCount="indefinite" />
-          </line>
-          <line x1="600" y1="32" x2="1010" y2="32" stroke="#10b981" strokeWidth="3" strokeDasharray="10 6">
-            <animate attributeName="stroke-dashoffset" from="32" to="0" dur="1.1s" repeatCount="indefinite" />
-          </line>
-          {/* Vertical Droppers directly into the 3 Panels */}
-          <line x1="190" y1="28" x2="190" y2="56" stroke="#f59e0b" strokeWidth="5" strokeDasharray="8 5">
-            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
-          </line>
-          <line x1="600" y1="28" x2="600" y2="56" stroke="#2563eb" strokeWidth="6" strokeDasharray="8 5">
-            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.8s" repeatCount="indefinite" />
-          </line>
-          <line x1="1010" y1="28" x2="1010" y2="56" stroke="#06b6d4" strokeWidth="5" strokeDasharray="8 5">
-            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
-          </line>
-          {/* Terminal Lug Junction Nodes */}
-          <circle cx="190" cy="28" r="7" fill="#f59e0b" stroke="#0f172a" strokeWidth="2.5" />
-          <circle cx="600" cy="28" r="9" fill="#2563eb" stroke="#ffffff" strokeWidth="3" />
-          <circle cx="1010" cy="28" r="7" fill="#06b6d4" stroke="#0f172a" strokeWidth="2.5" />
+        <svg className="w-full h-8 block" viewBox="0 0 1200 56" preserveAspectRatio="none">
+          <defs>
+            <filter id="busGlowTop" x="-20%" y="-40%" width="140%" height="180%">
+              <feGaussianBlur stdDeviation="3" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <linearGradient id="leftBusGrad" x1="100%" y1="0%" x2="0%" y2="0%">
+              <stop offset="0%" stopColor="#3b82f6" />
+              <stop offset="50%" stopColor="#f59e0b" />
+              <stop offset="100%" stopColor="#f59e0b" />
+            </linearGradient>
+            <linearGradient id="rightBusGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#3b82f6" />
+              <stop offset="50%" stopColor="#06b6d4" />
+              <stop offset="100%" stopColor="#10b981" />
+            </linearGradient>
+          </defs>
+
+          {/* Subtle Outer Aura Track */}
+          <path d="M 190 56 L 190 28 L 1010 28 L 1010 56" stroke={isDark ? 'rgba(59,130,246,0.18)' : 'rgba(37,99,235,0.12)'} strokeWidth="10" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+
+          {/* Glowing Solid Flow Lines (No Dashes) */}
+          <line x1="600" y1="0" x2="600" y2="56" stroke="#3b82f6" strokeWidth="4" filter="url(#busGlowTop)" />
+          <path d="M 600 28 L 190 28 L 190 56" stroke="url(#leftBusGrad)" strokeWidth="4" fill="none" strokeLinejoin="round" filter="url(#busGlowTop)" />
+          <path d="M 600 28 L 1010 28 L 1010 56" stroke="url(#rightBusGrad)" strokeWidth="4" fill="none" strokeLinejoin="round" filter="url(#busGlowTop)" />
+
+          {/* Smooth Gliding Energy Pulses */}
+          <circle r="5" fill="#fde047" filter="url(#busGlowTop)">
+            <animateMotion dur="1.8s" repeatCount="indefinite" path="M 600 28 L 190 28 L 190 56" />
+          </circle>
+          <circle r="4.5" fill="#ffffff" opacity="0.9">
+            <animateMotion dur="1.8s" begin="0.9s" repeatCount="indefinite" path="M 600 28 L 190 28 L 190 56" />
+          </circle>
+
+          <circle r="5" fill="#67e8f9" filter="url(#busGlowTop)">
+            <animateMotion dur="1.8s" repeatCount="indefinite" path="M 600 28 L 1010 28 L 1010 56" />
+          </circle>
+          <circle r="4.5" fill="#ffffff" opacity="0.9">
+            <animateMotion dur="1.8s" begin="0.9s" repeatCount="indefinite" path="M 600 28 L 1010 28 L 1010 56" />
+          </circle>
+
+          <circle r="4.5" fill="#93c5fd" filter="url(#busGlowTop)">
+            <animateMotion dur="1.1s" repeatCount="indefinite" path="M 600 0 L 600 56" />
+          </circle>
+
+          {/* Glowing Junction Nodes */}
+          <circle cx="190" cy="28" r="6" fill="#f59e0b" stroke="#ffffff" strokeWidth="2" filter="url(#busGlowTop)" />
+          <circle cx="600" cy="28" r="8" fill="#2563eb" stroke="#ffffff" strokeWidth="2.5" filter="url(#busGlowTop)" />
+          <circle cx="1010" cy="28" r="6" fill="#06b6d4" stroke="#ffffff" strokeWidth="2" filter="url(#busGlowTop)" />
         </svg>
       </div>
 
@@ -753,17 +767,29 @@ export function MasterDashboardView({
           </div>
 
           <div className={`rounded-2xl border-2 border-blue-500/60 p-3 sm:p-4 flex flex-col items-center justify-center text-center relative overflow-hidden flex-1 min-h-0 ${panelBox}`}>
-            {/* Internal Busbar Mimic Lines */}
-            <svg className="hidden lg:block absolute inset-0 w-full h-full pointer-events-none opacity-40" viewBox="0 0 400 340" preserveAspectRatio="none">
-              <line x1="0" y1="170" x2="115" y2="170" stroke="#f59e0b" strokeWidth="5" strokeDasharray="10 6">
-                <animate attributeName="stroke-dashoffset" from="0" to="32" dur="1s" repeatCount="indefinite" />
-              </line>
-              <line x1="400" y1="170" x2="285" y2="170" stroke="#06b6d4" strokeWidth="5" strokeDasharray="10 6">
-                <animate attributeName="stroke-dashoffset" from="32" to="0" dur="1s" repeatCount="indefinite" />
-              </line>
-              <line x1="200" y1="275" x2="200" y2="340" stroke="#10b981" strokeWidth="6" strokeDasharray="10 6">
-                <animate attributeName="stroke-dashoffset" from="32" to="0" dur="0.8s" repeatCount="indefinite" />
-              </line>
+            {/* Internal Glowing Flow Conduits */}
+            <svg className="hidden lg:block absolute inset-0 w-full h-full pointer-events-none opacity-65" viewBox="0 0 400 340" preserveAspectRatio="none">
+              <defs>
+                <filter id="hubGlow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="3" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              <line x1="0" y1="170" x2="120" y2="170" stroke="#f59e0b" strokeWidth="3.5" filter="url(#hubGlow)" />
+              <line x1="400" y1="170" x2="280" y2="170" stroke="#06b6d4" strokeWidth="3.5" filter="url(#hubGlow)" />
+              <line x1="200" y1="270" x2="200" y2="340" stroke="#10b981" strokeWidth="4" filter="url(#hubGlow)" />
+              <circle r="4" fill="#fde047" filter="url(#hubGlow)">
+                <animateMotion dur="1.3s" repeatCount="indefinite" path="M 120 170 L 0 170" />
+              </circle>
+              <circle r="4" fill="#67e8f9" filter="url(#hubGlow)">
+                <animateMotion dur="1.3s" repeatCount="indefinite" path="M 280 170 L 400 170" />
+              </circle>
+              <circle r="4" fill="#6ee7b7" filter="url(#hubGlow)">
+                <animateMotion dur="1.1s" repeatCount="indefinite" path="M 200 270 L 200 340" />
+              </circle>
             </svg>
 
             {/* Live Status Indicator LEDs */}
@@ -979,26 +1005,36 @@ export function MasterDashboardView({
         </div>
       </div>
 
-      {/* ==================== DASHED BUSBAR DROPS FROM TOP 3 PANELS -> PROCESS TARGET PANEL ==================== */}
+      {/* ==================== GLOWING FLOW DROPS -> PROCESS TARGET PANEL ==================== */}
       <div className="hidden lg:block pointer-events-none shrink-0">
-        <svg className="w-full h-5 block" viewBox="0 0 1200 48" preserveAspectRatio="none">
-          {/* Drops from Left, Center, Right panels */}
-          <line x1="190" y1="0" x2="190" y2="24" stroke="#f59e0b" strokeWidth="4" strokeDasharray="8 5">
-            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
-          </line>
-          <line x1="600" y1="0" x2="600" y2="48" stroke="#10b981" strokeWidth="6" strokeDasharray="8 5">
-            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.8s" repeatCount="indefinite" />
-          </line>
-          <line x1="1010" y1="0" x2="1010" y2="24" stroke="#06b6d4" strokeWidth="4" strokeDasharray="8 5">
-            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
-          </line>
-          {/* Collector Horizontal Bus */}
-          <line x1="190" y1="24" x2="1010" y2="24" stroke="#10b981" strokeWidth="4" strokeDasharray="10 6">
-            <animate attributeName="stroke-dashoffset" from="0" to="32" dur="1.1s" repeatCount="indefinite" />
-          </line>
-          <circle cx="190" cy="24" r="6" fill="#f59e0b" />
-          <circle cx="600" cy="24" r="8" fill="#10b981" stroke="#ffffff" strokeWidth="2.5" />
-          <circle cx="1010" cy="24" r="6" fill="#06b6d4" />
+        <svg className="w-full h-6 block" viewBox="0 0 1200 48" preserveAspectRatio="none">
+          <defs>
+            <filter id="busGlowMid" x="-20%" y="-40%" width="140%" height="180%">
+              <feGaussianBlur stdDeviation="2.8" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+          <path d="M 190 0 L 190 24 L 1010 24 L 1010 0" stroke={isDark ? 'rgba(16,185,129,0.2)' : 'rgba(16,185,129,0.14)'} strokeWidth="9" fill="none" strokeLinejoin="round" />
+          <path d="M 190 0 L 190 24 L 600 24" stroke="#f59e0b" strokeWidth="3.5" fill="none" strokeLinejoin="round" filter="url(#busGlowMid)" />
+          <path d="M 1010 0 L 1010 24 L 600 24" stroke="#06b6d4" strokeWidth="3.5" fill="none" strokeLinejoin="round" filter="url(#busGlowMid)" />
+          <line x1="600" y1="0" x2="600" y2="48" stroke="#10b981" strokeWidth="4.5" filter="url(#busGlowMid)" />
+
+          <circle r="4.5" fill="#fde047" filter="url(#busGlowMid)">
+            <animateMotion dur="1.5s" repeatCount="indefinite" path="M 190 0 L 190 24 L 600 24 L 600 48" />
+          </circle>
+          <circle r="4.5" fill="#67e8f9" filter="url(#busGlowMid)">
+            <animateMotion dur="1.5s" repeatCount="indefinite" path="M 1010 0 L 1010 24 L 600 24 L 600 48" />
+          </circle>
+          <circle r="4.5" fill="#6ee7b7" filter="url(#busGlowMid)">
+            <animateMotion dur="1s" repeatCount="indefinite" path="M 600 0 L 600 48" />
+          </circle>
+
+          <circle cx="190" cy="24" r="5" fill="#f59e0b" filter="url(#busGlowMid)" />
+          <circle cx="600" cy="24" r="7" fill="#10b981" stroke="#ffffff" strokeWidth="2" filter="url(#busGlowMid)" />
+          <circle cx="1010" cy="24" r="5" fill="#06b6d4" filter="url(#busGlowMid)" />
         </svg>
       </div>
 
@@ -1084,17 +1120,28 @@ export function MasterDashboardView({
         </div>
       </div>
 
-      {/* ==================== DASHED OUTGOING BUS DROPS -> BOTTOM TELEMETRY TABLES ==================== */}
+      {/* ==================== GLOWING OUTGOING FLOW -> BOTTOM TELEMETRY TABLES ==================== */}
       <div className="hidden lg:block pointer-events-none shrink-0">
         <svg className="w-full h-5 block" viewBox="0 0 1200 44" preserveAspectRatio="none">
-          <line x1="300" y1="0" x2="300" y2="44" stroke="#f59e0b" strokeWidth="4" strokeDasharray="8 5">
-            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
-          </line>
-          <line x1="900" y1="0" x2="900" y2="44" stroke="#06b6d4" strokeWidth="4" strokeDasharray="8 5">
-            <animate attributeName="stroke-dashoffset" from="26" to="0" dur="0.9s" repeatCount="indefinite" />
-          </line>
-          <circle cx="300" cy="4" r="5" fill="#f59e0b" />
-          <circle cx="900" cy="4" r="5" fill="#06b6d4" />
+          <defs>
+            <filter id="busGlowBot" x="-20%" y="-40%" width="140%" height="180%">
+              <feGaussianBlur stdDeviation="2.5" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+          <line x1="300" y1="0" x2="300" y2="44" stroke="#f59e0b" strokeWidth="4" filter="url(#busGlowBot)" />
+          <line x1="900" y1="0" x2="900" y2="44" stroke="#06b6d4" strokeWidth="4" filter="url(#busGlowBot)" />
+          <circle r="4.5" fill="#fde047" filter="url(#busGlowBot)">
+            <animateMotion dur="1.1s" repeatCount="indefinite" path="M 300 0 L 300 44" />
+          </circle>
+          <circle r="4.5" fill="#67e8f9" filter="url(#busGlowBot)">
+            <animateMotion dur="1.1s" repeatCount="indefinite" path="M 900 0 L 900 44" />
+          </circle>
+          <circle cx="300" cy="4" r="5" fill="#f59e0b" filter="url(#busGlowBot)" />
+          <circle cx="900" cy="4" r="5" fill="#06b6d4" filter="url(#busGlowBot)" />
         </svg>
       </div>
 
