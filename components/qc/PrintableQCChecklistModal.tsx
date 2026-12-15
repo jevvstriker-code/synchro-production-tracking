@@ -4,29 +4,178 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { QCChecklistData } from '@/types/qc';
 import { F_QC_04_SECTIONS } from '@/data/qcChecklistTemplate';
-import { X, Printer, ClipboardCheck } from 'lucide-react';
+import { approvalService } from '@/services/approvalService';
+import { auditService } from '@/services/auditService';
+import { supabaseQC } from '@/lib/supabase/client';
+import { useAuth } from '@/components/AuthContext';
+import { X, Printer, ClipboardCheck, Pencil, Send, ShieldCheck, CheckCircle2 } from 'lucide-react';
 
 interface PrintableQCChecklistModalProps {
   isOpen: boolean;
   onClose: () => void;
   checklistData: QCChecklistData | null;
+  qcRecordId?: string;
+  logId?: string;
+  jobCardNo?: string;
+  onUpdated?: () => void;
 }
 
 export function PrintableQCChecklistModal({
   isOpen,
   onClose,
   checklistData,
+  qcRecordId,
+  logId,
+  jobCardNo,
+  onUpdated,
 }: PrintableQCChecklistModalProps) {
+  const { currentUser, isAdmin, isDeveloper, isLoggedIn } = useAuth();
   const [mounted, setMounted] = useState(false);
+  const [liveChecklist, setLiveChecklist] = useState<QCChecklistData | null>(checklistData);
+  const [isEditing, setIsEditing] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [editMessage, setEditMessage] = useState<string | null>(null);
+  const [editReason, setEditReason] = useState('');
+  const [editForm, setEditForm] = useState({
+    panelName: '',
+    panelSrNo: '',
+    clientNameCode: '',
+    inspectionDate: '',
+    panelType: 'Indoor',
+    qty: 1,
+    vendorName: '',
+    inspectorName: '',
+    remarks: '',
+  });
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  if (!isOpen || !checklistData || !mounted) return null;
+  useEffect(() => {
+    setLiveChecklist(checklistData);
+    if (checklistData) {
+      setEditForm({
+        panelName: checklistData.panelName || '',
+        panelSrNo: checklistData.panelSrNo || '',
+        clientNameCode: checklistData.clientNameCode || '',
+        inspectionDate: checklistData.inspectionDate || '',
+        panelType: checklistData.panelType || 'Indoor',
+        qty: Number(checklistData.qty) || 1,
+        vendorName: checklistData.vendorName || '',
+        inspectorName: checklistData.inspectorName || '',
+        remarks: checklistData.remarks || '',
+      });
+      setIsEditing(false);
+      setEditMessage(null);
+      setEditReason('');
+    }
+  }, [checklistData, isOpen]);
 
-  const cleanSerial = (checklistData.panelSrNo || 'PANEL').replace(/[^a-zA-Z0-9_-]/g, '_');
-  const cleanName = (checklistData.panelName || 'Inspection').replace(/[^a-zA-Z0-9]/g, '_').replace(/_+/g, '_');
+  if (!isOpen || !checklistData || !mounted) return null;
+  const activeData = liveChecklist || checklistData;
+
+  const cleanSerial = (activeData.panelSrNo || 'PANEL').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const cleanName = (activeData.panelName || 'Inspection').replace(/[^a-zA-Z0-9]/g, '_').replace(/_+/g, '_');
+
+  const handleSaveQCEdit = async (directAdminSave: boolean) => {
+    if (!qcRecordId) {
+      alert('This checksheet is not linked to a saved QC record ID yet.');
+      return;
+    }
+    if (!directAdminSave && !editReason.trim()) {
+      alert('Please enter a reason for this QC report edit for Admin review.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setEditMessage(null);
+    try {
+      const updatedChecklist: QCChecklistData = {
+        ...activeData,
+        panelName: editForm.panelName.trim() || activeData.panelName,
+        panelSrNo: editForm.panelSrNo.trim() || activeData.panelSrNo,
+        clientNameCode: editForm.clientNameCode.trim(),
+        inspectionDate: editForm.inspectionDate || activeData.inspectionDate,
+        panelType: editForm.panelType || 'Indoor',
+        qty: Math.max(1, Number(editForm.qty) || 1),
+        vendorName: editForm.vendorName.trim(),
+        inspectorName: editForm.inspectorName.trim() || activeData.inspectorName,
+        remarks: editForm.remarks,
+      };
+
+      const recordUpdates = {
+        item_name: updatedChecklist.panelName,
+        serial_no: updatedChecklist.panelSrNo,
+        client: updatedChecklist.clientNameCode,
+        in_out: updatedChecklist.panelType,
+        qty: updatedChecklist.qty,
+        team_vendor: updatedChecklist.vendorName,
+        remarks: updatedChecklist.remarks || '',
+        checklist_data: updatedChecklist,
+      };
+
+      const logUpdates = logId
+        ? {
+            employee_name: updatedChecklist.inspectorName,
+            entry_date: updatedChecklist.inspectionDate,
+          }
+        : undefined;
+
+      if (directAdminSave && (isAdmin || isDeveloper)) {
+        const { error: recErr } = await supabaseQC
+          .from('qc_records')
+          .update(recordUpdates)
+          .eq('id', qcRecordId);
+        if (recErr) throw recErr;
+
+        if (logId && logUpdates) {
+          const { error: logErr } = await supabaseQC
+            .from('qc_logs')
+            .update(logUpdates)
+            .eq('id', logId);
+          if (logErr) throw logErr;
+        }
+
+        await auditService.logAudit({
+          job_card_no: jobCardNo || updatedChecklist.panelSrNo || 'QC-REPORT',
+          action: 'Admin Direct QC Report Edit',
+          actor_name: currentUser?.full_name || 'Admin',
+          actor_role: currentUser?.role || 'admin',
+          details: `Updated F-QC-04 (${updatedChecklist.panelName}, Inspector: ${updatedChecklist.inspectorName}). Reason: ${editReason || 'Admin update'}`,
+        });
+
+        setLiveChecklist(updatedChecklist);
+        setIsEditing(false);
+        setEditMessage('QC Report updated directly by Admin.');
+        onUpdated?.();
+      } else {
+        await approvalService.createRequest({
+          request_type: 'qc_report_edit',
+          job_card_no: jobCardNo || updatedChecklist.panelSrNo || 'QC-REPORT',
+          panel_name: updatedChecklist.panelName,
+          stage_name: 'QC F-QC-04 Report Edit',
+          requester_name: currentUser?.full_name || currentUser?.username || 'QC Staff',
+          requester_role: currentUser?.role || 'qc_inspector',
+          requester_id: currentUser?.id,
+          action_payload: {
+            qcRecordId,
+            logId,
+            recordUpdates,
+            logUpdates,
+            reason: editReason.trim() || 'QC report details correction',
+          },
+        });
+        setIsEditing(false);
+        setEditMessage('QC Report edit request submitted to Admin Portal for approval.');
+      }
+    } catch (err) {
+      console.error('Failed to save/submit QC report edit:', err);
+      alert('Failed to submit QC report edit. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const handlePrint = () => {
     const originalTitle = document.title;
@@ -47,7 +196,7 @@ export function PrintableQCChecklistModal({
   };
 
   const getItem = (secCode: string, srNo: string) =>
-    checklistData.items.find((i) => i.section === secCode && i.srNo === srNo);
+    activeData.items.find((i) => i.section === secCode && i.srNo === srNo);
 
   return createPortal(
     <div className="fixed inset-0 z-[90] overflow-y-auto bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 print-qc-overlay">
@@ -61,12 +210,25 @@ export function PrintableQCChecklistModal({
                 Panel Inspection Check List (F-QC-04 / Rev-R02)
               </h3>
               <p className="text-[11px] text-slate-500 font-mono">
-                Panel: {checklistData.panelSrNo || 'N/A'} | {checklistData.panelName || 'N/A'}
+                Panel: {activeData.panelSrNo || 'N/A'} | {activeData.panelName || 'N/A'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center space-x-2">
+            {isLoggedIn && qcRecordId && (
+              <button
+                onClick={() => setIsEditing((v) => !v)}
+                className={`font-bold px-3.5 py-2 rounded-xl text-xs shadow-xs transition flex items-center space-x-1.5 border ${
+                  isEditing
+                    ? 'bg-amber-600 text-white border-amber-600'
+                    : 'bg-white hover:bg-amber-50 text-amber-700 border-amber-300'
+                }`}
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>{isEditing ? 'Close Editor' : 'Edit QC Report'}</span>
+              </button>
+            )}
             <button
               onClick={handlePrint}
               className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-sm transition flex items-center space-x-1.5"
@@ -82,6 +244,129 @@ export function PrintableQCChecklistModal({
             </button>
           </div>
         </div>
+
+        {editMessage && (
+          <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2 print:hidden">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{editMessage}</span>
+          </div>
+        )}
+
+        {isEditing && (
+          <div className="p-4 bg-amber-50/70 border-b border-amber-200 space-y-3 print:hidden">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                Edit QC F-QC-04 Report ({activeData.panelSrNo || 'Panel'})
+              </h4>
+              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
+                {isAdmin || isDeveloper ? 'Admin Direct / Approval' : 'Requires Admin Approval'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Panel Name</label>
+                <input
+                  type="text"
+                  value={editForm.panelName}
+                  onChange={(e) => setEditForm((f) => ({ ...f, panelName: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Panel Sr No</label>
+                <input
+                  type="text"
+                  value={editForm.panelSrNo}
+                  onChange={(e) => setEditForm((f) => ({ ...f, panelSrNo: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Client Name / Code</label>
+                <input
+                  type="text"
+                  value={editForm.clientNameCode}
+                  onChange={(e) => setEditForm((f) => ({ ...f, clientNameCode: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Inspector Name</label>
+                <input
+                  type="text"
+                  value={editForm.inspectorName}
+                  onChange={(e) => setEditForm((f) => ({ ...f, inspectorName: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Vendor / Team</label>
+                <input
+                  type="text"
+                  value={editForm.vendorName}
+                  onChange={(e) => setEditForm((f) => ({ ...f, vendorName: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Inspection Date</label>
+                <input
+                  type="date"
+                  value={editForm.inspectionDate}
+                  onChange={(e) => setEditForm((f) => ({ ...f, inspectionDate: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Inspector Remarks</label>
+                <input
+                  type="text"
+                  value={editForm.remarks}
+                  onChange={(e) => setEditForm((f) => ({ ...f, remarks: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Reason for Change</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Correct client / panel name"
+                  value={editReason}
+                  onChange={(e) => setEditReason(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                onClick={() => setIsEditing(false)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleSaveQCEdit(false)}
+                disabled={isSubmitting}
+                className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{isSubmitting ? 'Submitting...' : 'Submit for Admin Approval'}</span>
+              </button>
+              {(isAdmin || isDeveloper) && (
+                <button
+                  onClick={() => handleSaveQCEdit(true)}
+                  disabled={isSubmitting}
+                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{isSubmitting ? 'Saving...' : 'Save Directly (Admin)'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Printable Document Body */}
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 bg-white text-slate-900 text-[11px] leading-snug print-qc-body">
@@ -104,12 +389,12 @@ export function PrintableQCChecklistModal({
                 </div>
               </div>
               <div className="col-span-3 text-[10px] divide-y divide-slate-900">
-                <div className="p-1.5 font-bold">Doc No.: {checklistData.docNo}</div>
+                <div className="p-1.5 font-bold">Doc No.: {activeData.docNo}</div>
                 <div className="p-1.5">
-                  <span className="font-bold">REVISION NO.:</span> {checklistData.revisionNo}
+                  <span className="font-bold">REVISION NO.:</span> {activeData.revisionNo}
                 </div>
                 <div className="p-1.5">
-                  <span className="font-bold">Effective DATE:</span> {checklistData.effectiveDate}
+                  <span className="font-bold">Effective DATE:</span> {activeData.effectiveDate}
                 </div>
               </div>
             </div>
@@ -120,31 +405,31 @@ export function PrintableQCChecklistModal({
                 <div className="grid grid-cols-2 divide-x divide-slate-400">
                   <div className="p-1.5">
                     <span className="font-bold">Client Name / Code :- </span>
-                    <span>{checklistData.clientNameCode || '—'}</span>
+                    <span>{activeData.clientNameCode || '—'}</span>
                   </div>
                   <div className="p-1.5">
                     <span className="font-bold">Inspection Date :- </span>
-                    <span>{checklistData.inspectionDate || '—'}</span>
+                    <span>{activeData.inspectionDate || '—'}</span>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 divide-x divide-slate-400">
                   <div className="p-1.5">
                     <span className="font-bold">Panel Type :- </span>
-                    <span>{checklistData.panelType || '—'}</span>
+                    <span>{activeData.panelType || '—'}</span>
                   </div>
                   <div className="p-1.5">
                     <span className="font-bold">Quantity :- </span>
-                    <span>{checklistData.qty || 1}</span>
+                    <span>{activeData.qty || 1}</span>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 divide-x divide-slate-400">
                   <div className="p-1.5">
                     <span className="font-bold">Panel Name :- </span>
-                    <span className="font-semibold">{checklistData.panelName || '—'}</span>
+                    <span className="font-semibold">{activeData.panelName || '—'}</span>
                   </div>
                   <div className="p-1.5">
                     <span className="font-bold">Panel Sr. No. : </span>
-                    <span className="font-mono font-bold">{checklistData.panelSrNo || '—'}</span>
+                    <span className="font-mono font-bold">{activeData.panelSrNo || '—'}</span>
                   </div>
                 </div>
               </div>
@@ -183,8 +468,8 @@ export function PrintableQCChecklistModal({
                       <td className="border-r border-slate-900 p-1.5 text-center">{sec.code}</td>
                       <td className="border-r border-slate-900 p-1.5" colSpan={4}>
                         {sec.title}
-                        {sec.code === 'A' && checklistData.vendorName
-                          ? ` — Vendor Name: ${checklistData.vendorName}`
+                        {sec.code === 'A' && activeData.vendorName
+                          ? ` — Vendor Name: ${activeData.vendorName}`
                           : ''}
                       </td>
                     </tr>
@@ -245,22 +530,22 @@ export function PrintableQCChecklistModal({
             </table>
 
             {/* Inspector Remarks (if any) */}
-            {checklistData.remarks && (
+            {activeData.remarks && (
               <div className="border-t-2 border-slate-900 p-2 text-[10px] bg-amber-50/40">
                 <span className="font-bold">INSPECTOR REMARKS : </span>
-                <span>{checklistData.remarks}</span>
+                <span>{activeData.remarks}</span>
               </div>
             )}
 
             {/* Inspector & Approval Sign-off Footer */}
             <div className="border-t-2 border-slate-900 p-2 grid grid-cols-3 gap-2 text-[10px] font-bold">
-              <div>INSPECTOR NAME : {checklistData.inspectorName || '____________________'}</div>
-              <div>INSPECTOR SIGN : {checklistData.inspectorSign || '____________________'}</div>
-              <div>DATE : {checklistData.inspectionDate || '____________'}</div>
+              <div>INSPECTOR NAME : {activeData.inspectorName || '____________________'}</div>
+              <div>INSPECTOR SIGN : {activeData.inspectorSign || '____________________'}</div>
+              <div>DATE : {activeData.inspectionDate || '____________'}</div>
             </div>
             <div className="border-t border-slate-400 p-2 flex items-center justify-between text-[10px]">
               <span className="font-bold">
-                APPROVED BY : {checklistData.approvedBy || '____________________'}
+                APPROVED BY : {activeData.approvedBy || '____________________'}
               </span>
               <span className="italic text-[9px]">*before dispatch it must required</span>
             </div>

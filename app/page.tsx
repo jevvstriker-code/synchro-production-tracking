@@ -2876,6 +2876,7 @@ export default function HomePage() {
         isOpen={isReportModalOpen}
         onClose={() => setIsReportModalOpen(false)}
         jobCard={selectedReportJobCard}
+        onUpdated={() => loadAllData(true)}
       />
 
       {/* 7. Batch Production Records Modal */}

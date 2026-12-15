@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase/client';
+import { supabase, supabaseQC } from '@/lib/supabase/client';
 import { ApprovalRequest, ApprovalRequestStatus, PRODUCTION_STAGES, StageLog } from '@/types';
 import { stageLogService } from '@/services/stageLogService';
 import { auditService } from '@/services/auditService';
@@ -219,6 +219,34 @@ export const approvalService = {
         .update({ assembly_line: assemblyLine, updated_at: new Date().toISOString() })
         .eq('id', jobCardId);
       if (asErr) throw asErr;
+    } else if (req.request_type === 'report_edit') {
+      const { jobCardId, updates } = payload;
+      if (jobCardId && updates) {
+        const { error: repErr } = await supabase
+          .from('job_cards')
+          .update({
+            ...updates,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', jobCardId);
+        if (repErr) throw repErr;
+      }
+    } else if (req.request_type === 'qc_report_edit') {
+      const { qcRecordId, logId, recordUpdates, logUpdates } = payload;
+      if (qcRecordId && recordUpdates) {
+        const { error: qcErr } = await supabaseQC
+          .from('qc_records')
+          .update(recordUpdates)
+          .eq('id', qcRecordId);
+        if (qcErr) throw qcErr;
+      }
+      if (logId && logUpdates && Object.keys(logUpdates).length > 0) {
+        const { error: logErr } = await supabaseQC
+          .from('qc_logs')
+          .update(logUpdates)
+          .eq('id', logId);
+        if (logErr) throw logErr;
+      }
     }
 
     // 3. Mark request as approved

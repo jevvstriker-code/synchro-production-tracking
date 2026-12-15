@@ -38,7 +38,13 @@ export interface AppUser {
 }
 
 export type ApprovalRequestStatus = 'pending' | 'approved' | 'rejected';
-export type ApprovalRequestType = 'stage_update' | 'job_card_create' | 'rework_log' | 'panel_assign';
+export type ApprovalRequestType =
+  | 'stage_update'
+  | 'job_card_create'
+  | 'rework_log'
+  | 'panel_assign'
+  | 'report_edit'
+  | 'qc_report_edit';
 
 export interface ApprovalRequest {
   id: string;

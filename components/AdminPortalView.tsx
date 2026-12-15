@@ -877,10 +877,14 @@ export function AdminPortalView() {
                               ? 'bg-blue-50 text-blue-700 border-blue-200'
                               : req.request_type === 'job_card_create'
                               ? 'bg-purple-50 text-purple-700 border-purple-200'
+                              : req.request_type === 'report_edit'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : req.request_type === 'qc_report_edit'
+                              ? 'bg-cyan-50 text-cyan-700 border-cyan-200'
                               : 'bg-amber-50 text-amber-700 border-amber-200'
                           }`}
                         >
-                          {req.request_type.replace('_', ' ')}
+                          {req.request_type.replace(/_/g, ' ')}
                         </span>
                         <span className="font-mono font-bold text-xs text-blue-600">
                           {req.job_card_no}
@@ -929,7 +933,22 @@ export function AdminPortalView() {
                         )}
                         {req.action_payload?.reason && (
                           <span className="text-slate-500 block text-[11px]">
-                            Rework Reason: {req.action_payload.reason}
+                            Reason: {req.action_payload.reason}
+                          </span>
+                        )}
+                        {req.request_type === 'report_edit' && req.action_payload?.updates && (
+                          <span className="text-slate-600 block text-[11px] mt-0.5">
+                            Name: <strong>{req.action_payload.updates.product_name}</strong> | Line:{' '}
+                            <strong>{req.action_payload.updates.assembly_line}</strong> | Supervisor:{' '}
+                            <strong>{req.action_payload.updates.supervisor_name}</strong> | Customer:{' '}
+                            <strong>{req.action_payload.updates.customer_code}</strong>
+                          </span>
+                        )}
+                        {req.request_type === 'qc_report_edit' && req.action_payload?.recordUpdates && (
+                          <span className="text-slate-600 block text-[11px] mt-0.5">
+                            Panel: <strong>{req.action_payload.recordUpdates.item_name}</strong> | Client:{' '}
+                            <strong>{req.action_payload.recordUpdates.client}</strong> | Inspector:{' '}
+                            <strong>{req.action_payload.logUpdates?.employee_name || req.action_payload.recordUpdates.checklist_data?.inspectorName}</strong>
                           </span>
                         )}
                       </div>

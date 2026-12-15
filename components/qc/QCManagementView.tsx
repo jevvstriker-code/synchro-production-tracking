@@ -85,6 +85,7 @@ export function QCManagementView() {
   const [allTimeQCRecords, setAllTimeQCRecords] = useState<any[]>([]);
   const [allTimeReworks, setAllTimeReworks] = useState<any[]>([]);
   const [printChecklistData, setPrintChecklistData] = useState<QCChecklistData | null>(null);
+  const [printChecklistMeta, setPrintChecklistMeta] = useState<{ qcRecordId?: string; logId?: string; jobCardNo?: string } | null>(null);
   const [isPrintChecklistOpen, setIsPrintChecklistOpen] = useState<boolean>(false);
   const [isPrintingDossier, setIsPrintingDossier] = useState<boolean>(false);
   const [saveStatusMsg, setSaveStatusMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -336,6 +337,11 @@ export function QCManagementView() {
           inspectorName: q.employee_name || '',
         });
     setPrintChecklistData(baseData);
+    setPrintChecklistMeta({
+      qcRecordId: q.id,
+      logId: q.log_id,
+      jobCardNo: q.job_card_no || q.serial_no,
+    });
     setIsPrintChecklistOpen(true);
   };
 
@@ -1958,6 +1964,10 @@ export function QCManagementView() {
         isOpen={isPrintChecklistOpen}
         onClose={() => setIsPrintChecklistOpen(false)}
         checklistData={printChecklistData}
+        qcRecordId={printChecklistMeta?.qcRecordId}
+        logId={printChecklistMeta?.logId}
+        jobCardNo={printChecklistMeta?.jobCardNo}
+        onUpdated={() => loadData(true)}
       />
 
       {/* Native Mobile App Bottom Navigation Bar for QC Mode (Phone Screens < md) */}

@@ -2,26 +2,72 @@
 
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { JobCard, StageLog, ReworkLog, PRODUCTION_STAGES } from '@/types';
+import { JobCard, StageLog, ReworkLog, PRODUCTION_STAGES, ASSEMBLY_LINES } from '@/types';
 import { jobCardService } from '@/services/jobCardService';
 import { reworkService } from '@/services/reworkService';
-import { X, Printer, ShieldCheck, FileText } from 'lucide-react';
+import { approvalService } from '@/services/approvalService';
+import { auditService } from '@/services/auditService';
+import { supabase } from '@/lib/supabase/client';
+import { useAuth } from '@/components/AuthContext';
+import { X, Printer, ShieldCheck, FileText, Pencil, Send, CheckCircle2 } from 'lucide-react';
 
 interface PrintablePanelReportModalProps {
   isOpen: boolean;
   onClose: () => void;
   jobCard: JobCard | null;
+  onUpdated?: () => void;
 }
 
 export function PrintablePanelReportModal({
   isOpen,
   onClose,
   jobCard,
+  onUpdated,
 }: PrintablePanelReportModalProps) {
+  const { currentUser, isAdmin, isDeveloper, isLoggedIn } = useAuth();
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [stages, setStages] = useState<StageLog[]>([]);
   const [reworkLogs, setReworkLogs] = useState<ReworkLog[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [liveJobCard, setLiveJobCard] = useState<JobCard | null>(jobCard);
+
+  const [isEditing, setIsEditing] = useState(false);
+  const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
+  const [editMessage, setEditMessage] = useState<string | null>(null);
+  const [editReason, setEditReason] = useState('');
+  const [editForm, setEditForm] = useState({
+    product_name: '',
+    assembly_line: '',
+    panel_type: 'Indoor',
+    lot_qty: 1,
+    customer_code: '',
+    ppc_name: '',
+    supervisor_name: '',
+    assigned_fitter_name: '',
+    production_start_date: '',
+    production_end_date: '',
+  });
+
+  useEffect(() => {
+    setLiveJobCard(jobCard);
+    if (jobCard) {
+      setEditForm({
+        product_name: jobCard.product_name || '',
+        assembly_line: jobCard.assemblyLine || jobCard.assembly_line || '',
+        panel_type: jobCard.panel_type || 'Indoor',
+        lot_qty: Number(jobCard.lot_qty) || 1,
+        customer_code: jobCard.customer_code || '',
+        ppc_name: jobCard.ppc_name || '',
+        supervisor_name: jobCard.supervisor_name || '',
+        assigned_fitter_name: jobCard.assigned_fitter_name || '',
+        production_start_date: jobCard.production_start_date || '',
+        production_end_date: jobCard.production_end_date || '',
+      });
+      setIsEditing(false);
+      setEditMessage(null);
+      setEditReason('');
+    }
+  }, [jobCard, isOpen]);
 
   useEffect(() => {
     if (isOpen && jobCard) {
@@ -60,6 +106,76 @@ export function PrintablePanelReportModal({
   };
 
   if (!isOpen || !jobCard) return null;
+  const activeCard = liveJobCard || jobCard;
+
+  const handleSaveReportEdit = async (directAdminSave: boolean) => {
+    if (!activeCard) return;
+    if (!directAdminSave && !editReason.trim()) {
+      alert('Please enter a brief reason for this report edit for Admin review.');
+      return;
+    }
+
+    setIsSubmittingEdit(true);
+    setEditMessage(null);
+    try {
+      const updates = {
+        product_name: editForm.product_name.trim() || activeCard.product_name,
+        assembly_line: editForm.assembly_line.trim() || activeCard.assemblyLine || activeCard.assembly_line,
+        panel_type: editForm.panel_type || 'Indoor',
+        lot_qty: Math.max(1, Number(editForm.lot_qty) || 1),
+        customer_code: editForm.customer_code.trim() || 'Internal / Stock',
+        ppc_name: editForm.ppc_name.trim(),
+        supervisor_name: editForm.supervisor_name.trim(),
+        assigned_fitter_name: editForm.assigned_fitter_name.trim() || null,
+        production_start_date: editForm.production_start_date || activeCard.production_start_date,
+        production_end_date: editForm.production_end_date || null,
+      };
+
+      if (directAdminSave && (isAdmin || isDeveloper)) {
+        const { error } = await supabase
+          .from('job_cards')
+          .update({ ...updates, updated_at: new Date().toISOString() })
+          .eq('id', activeCard.id);
+        if (error) throw error;
+
+        await auditService.logAudit({
+          job_card_no: activeCard.job_card_no,
+          action: 'Admin Direct Report Edit',
+          actor_name: currentUser?.full_name || 'Admin',
+          actor_role: currentUser?.role || 'admin',
+          details: `Updated report fields (${updates.product_name}, Supervisor: ${updates.supervisor_name}). Reason: ${editReason || 'Admin update'}`,
+        });
+
+        setLiveJobCard({ ...activeCard, ...updates, assemblyLine: updates.assembly_line });
+        setIsEditing(false);
+        setEditMessage('Report updated directly by Admin.');
+        onUpdated?.();
+      } else {
+        await approvalService.createRequest({
+          request_type: 'report_edit',
+          job_card_no: activeCard.job_card_no,
+          panel_name: updates.product_name,
+          stage_name: 'Production Report Edit',
+          requester_name: currentUser?.full_name || currentUser?.username || 'Staff',
+          requester_role: currentUser?.role || 'supervisor',
+          requester_id: currentUser?.id,
+          action_payload: {
+            jobCardId: activeCard.id,
+            updates,
+            reason: editReason.trim() || 'Report details correction',
+            previousName: activeCard.product_name,
+          },
+        });
+        setIsEditing(false);
+        setEditMessage('Edit request submitted to Admin Portal for approval.');
+      }
+    } catch (err) {
+      console.error('Error submitting report edit:', err);
+      alert('Failed to submit report edit. Please try again.');
+    } finally {
+      setIsSubmittingEdit(false);
+    }
+  };
 
   const totalActualHours = stages.reduce((acc, s) => acc + Number(s.duration_hours || 0), 0);
   const totalTargetHours = PRODUCTION_STAGES.reduce((acc, s) => acc + s.standardDurationHrs, 0);
@@ -109,6 +225,21 @@ export function PrintablePanelReportModal({
           </div>
 
           <div className="flex items-center space-x-2">
+            {isLoggedIn && (
+              <button
+                onClick={() => setIsEditing((v) => !v)}
+                className={`font-bold px-3.5 py-2 rounded-xl text-xs shadow-xs transition flex items-center space-x-1.5 border ${
+                  isEditing
+                    ? 'bg-amber-600 text-white border-amber-600'
+                    : 'bg-white hover:bg-amber-50 text-amber-700 border-amber-300'
+                }`}
+                title="Edit Report Details (Requires Admin Approval)"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>{isEditing ? 'Close Editor' : 'Edit Report'}</span>
+              </button>
+            )}
+
             {/* ONLY Print Option (Saves as PDF with Serial No & Specific ID) */}
             <button
               onClick={handlePrint}
@@ -128,6 +259,155 @@ export function PrintablePanelReportModal({
             </button>
           </div>
         </div>
+
+        {editMessage && (
+          <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2 print:hidden">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{editMessage}</span>
+          </div>
+        )}
+
+        {isEditing && (
+          <div className="p-4 sm:p-5 bg-amber-50/70 border-b border-amber-200 space-y-3 print:hidden">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                Edit Production Report Details ({activeCard.job_card_no})
+              </h4>
+              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
+                {isAdmin || isDeveloper ? 'Admin Direct / Approval' : 'Requires Admin Approval'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Product / Panel Name</label>
+                <input
+                  type="text"
+                  value={editForm.product_name}
+                  onChange={(e) => setEditForm((f) => ({ ...f, product_name: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Assembly Line</label>
+                <select
+                  value={editForm.assembly_line}
+                  onChange={(e) => setEditForm((f) => ({ ...f, assembly_line: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+                >
+                  {ASSEMBLY_LINES.map((ln) => (
+                    <option key={ln} value={ln}>{ln}</option>
+                  ))}
+                  {!ASSEMBLY_LINES.includes(editForm.assembly_line) && editForm.assembly_line && (
+                    <option value={editForm.assembly_line}>{editForm.assembly_line}</option>
+                  )}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Customer Reference</label>
+                <input
+                  type="text"
+                  value={editForm.customer_code}
+                  onChange={(e) => setEditForm((f) => ({ ...f, customer_code: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">PPC Engineer</label>
+                <input
+                  type="text"
+                  value={editForm.ppc_name}
+                  onChange={(e) => setEditForm((f) => ({ ...f, ppc_name: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Line Supervisor</label>
+                <input
+                  type="text"
+                  value={editForm.supervisor_name}
+                  onChange={(e) => setEditForm((f) => ({ ...f, supervisor_name: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Assigned Fitter</label>
+                <input
+                  type="text"
+                  value={editForm.assigned_fitter_name}
+                  onChange={(e) => setEditForm((f) => ({ ...f, assigned_fitter_name: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Panel Type &amp; Lot Qty</label>
+                <div className="flex gap-1.5">
+                  <select
+                    value={editForm.panel_type}
+                    onChange={(e) => setEditForm((f) => ({ ...f, panel_type: e.target.value }))}
+                    className="flex-1 px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+                  >
+                    <option value="Indoor">Indoor</option>
+                    <option value="Outdoor">Outdoor</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    value={editForm.lot_qty}
+                    onChange={(e) => setEditForm((f) => ({ ...f, lot_qty: Math.max(1, Number(e.target.value) || 1) }))}
+                    className="w-16 px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-bold text-center"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Start Date</label>
+                <input
+                  type="date"
+                  value={editForm.production_start_date}
+                  onChange={(e) => setEditForm((f) => ({ ...f, production_start_date: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Reason for Change</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Correct customer / supervisor name"
+                  value={editReason}
+                  onChange={(e) => setEditReason(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                onClick={() => setIsEditing(false)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleSaveReportEdit(false)}
+                disabled={isSubmittingEdit}
+                className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{isSubmittingEdit ? 'Submitting...' : 'Submit for Admin Approval'}</span>
+              </button>
+              {(isAdmin || isDeveloper) && (
+                <button
+                  onClick={() => handleSaveReportEdit(true)}
+                  disabled={isSubmittingEdit}
+                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{isSubmittingEdit ? 'Saving...' : 'Save Directly (Admin)'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Responsive Document Body (Scrollable on screen, 1-page portrait in print) */}
         <div
@@ -194,7 +474,7 @@ export function PrintablePanelReportModal({
                   Product Description
                 </span>
                 <strong className="text-slate-900 font-extrabold block text-xs leading-normal">
-                  {jobCard.product_name}
+                  {activeCard.product_name}
                 </strong>
               </div>
               <div>
@@ -202,7 +482,7 @@ export function PrintablePanelReportModal({
                   Assembly Line
                 </span>
                 <strong className="text-blue-700 font-extrabold block text-xs leading-normal">
-                  {jobCard.assemblyLine || jobCard.assembly_line}
+                  {activeCard.assemblyLine || activeCard.assembly_line}
                 </strong>
               </div>
               <div>
@@ -210,7 +490,7 @@ export function PrintablePanelReportModal({
                   Panel Type / Lot Qty
                 </span>
                 <strong className="text-slate-900 font-bold block text-xs leading-normal">
-                  {jobCard.panel_type} (Lot: {jobCard.lot_qty})
+                  {activeCard.panel_type} (Lot: {activeCard.lot_qty})
                 </strong>
               </div>
               <div>
@@ -218,7 +498,7 @@ export function PrintablePanelReportModal({
                   Customer Reference
                 </span>
                 <strong className="text-slate-900 font-bold block text-xs leading-normal">
-                  {jobCard.customer_code || 'Internal / Stock'}
+                  {activeCard.customer_code || 'Internal / Stock'}
                 </strong>
               </div>
               <div>
@@ -226,7 +506,7 @@ export function PrintablePanelReportModal({
                   PPC Engineer
                 </span>
                 <strong className="text-slate-800 font-bold block text-xs leading-normal">
-                  {jobCard.ppc_name}
+                  {activeCard.ppc_name}
                 </strong>
               </div>
               <div>
@@ -234,7 +514,7 @@ export function PrintablePanelReportModal({
                   Line Supervisor
                 </span>
                 <strong className="text-slate-800 font-bold block text-xs leading-normal">
-                  {jobCard.supervisor_name}
+                  {activeCard.supervisor_name}
                 </strong>
               </div>
               <div>
@@ -242,7 +522,7 @@ export function PrintablePanelReportModal({
                   Assigned Fitter
                 </span>
                 <strong className="text-slate-800 font-bold block text-xs leading-normal">
-                  {jobCard.assigned_fitter_name || 'Floor Team'}
+                  {activeCard.assigned_fitter_name || 'Floor Team'}
                 </strong>
               </div>
               <div>
@@ -250,7 +530,7 @@ export function PrintablePanelReportModal({
                   Start & Target Date
                 </span>
                 <span className="font-mono text-slate-800 font-bold block text-xs leading-normal">
-                  {jobCard.production_start_date} ➔ {jobCard.production_end_date || 'In Progress'}
+                  {activeCard.production_start_date} ➔ {activeCard.production_end_date || 'In Progress'}
                 </span>
               </div>
             </div>
