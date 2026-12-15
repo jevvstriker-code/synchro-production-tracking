@@ -569,60 +569,54 @@ export function MasterDashboardView({
         </div>
       </div>
 
-      {/* ==================== TOP GLOWING FLOW BUSBAR RAIL ==================== */}
+      {/* ==================== TOP CONTINUOUS GLOWING LED BUSBAR RAIL ==================== */}
       <div className="hidden lg:block pointer-events-none shrink-0">
         <svg className="w-full h-8 block" viewBox="0 0 1200 56" preserveAspectRatio="none">
           <defs>
-            <filter id="busGlowTop" x="-20%" y="-40%" width="140%" height="180%">
-              <feGaussianBlur stdDeviation="3" result="blur" />
+            <filter id="ledGlowTop" x="-20%" y="-60%" width="140%" height="220%">
+              <feGaussianBlur stdDeviation="3.5" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
-            <linearGradient id="leftBusGrad" x1="100%" y1="0%" x2="0%" y2="0%">
+            {/* Continuous sweeping LED gradient: Center -> Left (Amber/Blue) */}
+            <linearGradient id="ledLeftFlow" gradientUnits="userSpaceOnUse" x1="600" y1="0" x2="190" y2="0">
               <stop offset="0%" stopColor="#3b82f6" />
-              <stop offset="50%" stopColor="#f59e0b" />
-              <stop offset="100%" stopColor="#f59e0b" />
+              <stop offset="35%" stopColor="#f59e0b" />
+              <stop offset="50%" stopColor="#fef08a" />
+              <stop offset="65%" stopColor="#f59e0b" />
+              <stop offset="100%" stopColor="#d97706" />
+              <animate attributeName="x1" values="750;190;750" dur="2.6s" repeatCount="indefinite" />
+              <animate attributeName="x2" values="350;-150;350" dur="2.6s" repeatCount="indefinite" />
             </linearGradient>
-            <linearGradient id="rightBusGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            {/* Continuous sweeping LED gradient: Center -> Right (Cyan/Emerald) */}
+            <linearGradient id="ledRightFlow" gradientUnits="userSpaceOnUse" x1="600" y1="0" x2="1010" y2="0">
               <stop offset="0%" stopColor="#3b82f6" />
-              <stop offset="50%" stopColor="#06b6d4" />
+              <stop offset="35%" stopColor="#06b6d4" />
+              <stop offset="50%" stopColor="#a5f3fc" />
+              <stop offset="65%" stopColor="#06b6d4" />
               <stop offset="100%" stopColor="#10b981" />
+              <animate attributeName="x1" values="450;1010;450" dur="2.6s" repeatCount="indefinite" />
+              <animate attributeName="x2" values="850;1350;850" dur="2.6s" repeatCount="indefinite" />
+            </linearGradient>
+            {/* Continuous vertical LED pulse */}
+            <linearGradient id="ledCenterVert" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="56">
+              <stop offset="0%" stopColor="#2563eb" />
+              <stop offset="50%" stopColor="#93c5fd" />
+              <stop offset="100%" stopColor="#2563eb" />
+              <animate attributeName="y1" values="-40;56;-40" dur="2s" repeatCount="indefinite" />
+              <animate attributeName="y2" values="16;112;16" dur="2s" repeatCount="indefinite" />
             </linearGradient>
           </defs>
 
-          {/* Subtle Outer Aura Track */}
-          <path d="M 190 56 L 190 28 L 1010 28 L 1010 56" stroke={isDark ? 'rgba(59,130,246,0.18)' : 'rgba(37,99,235,0.12)'} strokeWidth="10" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          {/* Soft LED Neon Outer Aura */}
+          <path d="M 190 56 L 190 28 L 1010 28 L 1010 56" stroke={isDark ? 'rgba(59,130,246,0.22)' : 'rgba(37,99,235,0.14)'} strokeWidth="10" fill="none" strokeLinecap="round" strokeLinejoin="round" />
 
-          {/* Glowing Solid Flow Lines (No Dashes) */}
-          <line x1="600" y1="0" x2="600" y2="56" stroke="#3b82f6" strokeWidth="4" filter="url(#busGlowTop)" />
-          <path d="M 600 28 L 190 28 L 190 56" stroke="url(#leftBusGrad)" strokeWidth="4" fill="none" strokeLinejoin="round" filter="url(#busGlowTop)" />
-          <path d="M 600 28 L 1010 28 L 1010 56" stroke="url(#rightBusGrad)" strokeWidth="4" fill="none" strokeLinejoin="round" filter="url(#busGlowTop)" />
-
-          {/* Smooth Gliding Energy Pulses */}
-          <circle r="5" fill="#fde047" filter="url(#busGlowTop)">
-            <animateMotion dur="1.8s" repeatCount="indefinite" path="M 600 28 L 190 28 L 190 56" />
-          </circle>
-          <circle r="4.5" fill="#ffffff" opacity="0.9">
-            <animateMotion dur="1.8s" begin="0.9s" repeatCount="indefinite" path="M 600 28 L 190 28 L 190 56" />
-          </circle>
-
-          <circle r="5" fill="#67e8f9" filter="url(#busGlowTop)">
-            <animateMotion dur="1.8s" repeatCount="indefinite" path="M 600 28 L 1010 28 L 1010 56" />
-          </circle>
-          <circle r="4.5" fill="#ffffff" opacity="0.9">
-            <animateMotion dur="1.8s" begin="0.9s" repeatCount="indefinite" path="M 600 28 L 1010 28 L 1010 56" />
-          </circle>
-
-          <circle r="4.5" fill="#93c5fd" filter="url(#busGlowTop)">
-            <animateMotion dur="1.1s" repeatCount="indefinite" path="M 600 0 L 600 56" />
-          </circle>
-
-          {/* Glowing Junction Nodes */}
-          <circle cx="190" cy="28" r="6" fill="#f59e0b" stroke="#ffffff" strokeWidth="2" filter="url(#busGlowTop)" />
-          <circle cx="600" cy="28" r="8" fill="#2563eb" stroke="#ffffff" strokeWidth="2.5" filter="url(#busGlowTop)" />
-          <circle cx="1010" cy="28" r="6" fill="#06b6d4" stroke="#ffffff" strokeWidth="2" filter="url(#busGlowTop)" />
+          {/* Continuous Glowing LED Tubes */}
+          <line x1="600" y1="0" x2="600" y2="56" stroke="url(#ledCenterVert)" strokeWidth="4.5" filter="url(#ledGlowTop)" />
+          <path d="M 600 28 L 190 28 L 190 56" stroke="url(#ledLeftFlow)" strokeWidth="4.5" fill="none" strokeLinejoin="round" filter="url(#ledGlowTop)" />
+          <path d="M 600 28 L 1010 28 L 1010 56" stroke="url(#ledRightFlow)" strokeWidth="4.5" fill="none" strokeLinejoin="round" filter="url(#ledGlowTop)" />
         </svg>
       </div>
 
@@ -754,29 +748,34 @@ export function MasterDashboardView({
         {/* ================= CENTER PANEL: SYNCHRO MAIN INCOMER & MASTER BUS ================= */}
         <div className="lg:col-span-4 flex flex-col gap-1.5 order-1 lg:order-2 relative min-h-0">
           <div className={`rounded-2xl border-2 border-blue-500/60 p-3 sm:p-4 flex flex-col items-center justify-center text-center relative overflow-hidden flex-1 min-h-0 ${panelBox}`}>
-            {/* Internal Glowing Flow Conduits */}
+            {/* Internal Continuous LED Conduits */}
             <svg className="hidden lg:block absolute inset-0 w-full h-full pointer-events-none opacity-65" viewBox="0 0 400 340" preserveAspectRatio="none">
               <defs>
-                <filter id="hubGlow" x="-30%" y="-30%" width="160%" height="160%">
-                  <feGaussianBlur stdDeviation="3" result="blur" />
+                <filter id="hubLedGlow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="3.5" result="blur" />
                   <feMerge>
                     <feMergeNode in="blur" />
                     <feMergeNode in="SourceGraphic" />
                   </feMerge>
                 </filter>
+                <linearGradient id="hubLedLeft" x1="120" y1="0" x2="0" y2="0" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#f59e0b" />
+                  <stop offset="50%" stopColor="#fef08a" />
+                  <stop offset="100%" stopColor="#f59e0b" />
+                  <animate attributeName="x1" values="160;0;160" dur="2s" repeatCount="indefinite" />
+                  <animate attributeName="x2" values="80;-80;80" dur="2s" repeatCount="indefinite" />
+                </linearGradient>
+                <linearGradient id="hubLedRight" x1="280" y1="0" x2="400" y2="0" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#06b6d4" />
+                  <stop offset="50%" stopColor="#a5f3fc" />
+                  <stop offset="100%" stopColor="#06b6d4" />
+                  <animate attributeName="x1" values="240;400;240" dur="2s" repeatCount="indefinite" />
+                  <animate attributeName="x2" values="320;480;320" dur="2s" repeatCount="indefinite" />
+                </linearGradient>
               </defs>
-              <line x1="0" y1="170" x2="120" y2="170" stroke="#f59e0b" strokeWidth="3.5" filter="url(#hubGlow)" />
-              <line x1="400" y1="170" x2="280" y2="170" stroke="#06b6d4" strokeWidth="3.5" filter="url(#hubGlow)" />
-              <line x1="200" y1="270" x2="200" y2="340" stroke="#10b981" strokeWidth="4" filter="url(#hubGlow)" />
-              <circle r="4" fill="#fde047" filter="url(#hubGlow)">
-                <animateMotion dur="1.3s" repeatCount="indefinite" path="M 120 170 L 0 170" />
-              </circle>
-              <circle r="4" fill="#67e8f9" filter="url(#hubGlow)">
-                <animateMotion dur="1.3s" repeatCount="indefinite" path="M 280 170 L 400 170" />
-              </circle>
-              <circle r="4" fill="#6ee7b7" filter="url(#hubGlow)">
-                <animateMotion dur="1.1s" repeatCount="indefinite" path="M 200 270 L 200 340" />
-              </circle>
+              <line x1="0" y1="170" x2="120" y2="170" stroke="url(#hubLedLeft)" strokeWidth="4" filter="url(#hubLedGlow)" />
+              <line x1="400" y1="170" x2="280" y2="170" stroke="url(#hubLedRight)" strokeWidth="4" filter="url(#hubLedGlow)" />
+              <line x1="200" y1="270" x2="200" y2="340" stroke="#10b981" strokeWidth="4.5" filter="url(#hubLedGlow)" />
             </svg>
 
             {/* Live Status Indicator LEDs */}
@@ -986,36 +985,36 @@ export function MasterDashboardView({
         </div>
       </div>
 
-      {/* ==================== GLOWING FLOW DROPS -> PROCESS TARGET PANEL ==================== */}
+      {/* ==================== CONTINUOUS GLOWING LED -> PROCESS TARGET PANEL ==================== */}
       <div className="hidden lg:block pointer-events-none shrink-0">
         <svg className="w-full h-6 block" viewBox="0 0 1200 48" preserveAspectRatio="none">
           <defs>
-            <filter id="busGlowMid" x="-20%" y="-40%" width="140%" height="180%">
-              <feGaussianBlur stdDeviation="2.8" result="blur" />
+            <filter id="ledGlowMid" x="-20%" y="-40%" width="140%" height="180%">
+              <feGaussianBlur stdDeviation="3.2" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
+            <linearGradient id="midLedLeft" gradientUnits="userSpaceOnUse" x1="190" y1="0" x2="600" y2="0">
+              <stop offset="0%" stopColor="#f59e0b" />
+              <stop offset="50%" stopColor="#fef08a" />
+              <stop offset="100%" stopColor="#10b981" />
+              <animate attributeName="x1" values="100;600;100" dur="2.4s" repeatCount="indefinite" />
+              <animate attributeName="x2" values="380;880;380" dur="2.4s" repeatCount="indefinite" />
+            </linearGradient>
+            <linearGradient id="midLedRight" gradientUnits="userSpaceOnUse" x1="1010" y1="0" x2="600" y2="0">
+              <stop offset="0%" stopColor="#06b6d4" />
+              <stop offset="50%" stopColor="#a5f3fc" />
+              <stop offset="100%" stopColor="#10b981" />
+              <animate attributeName="x1" values="1100;600;1100" dur="2.4s" repeatCount="indefinite" />
+              <animate attributeName="x2" values="820;320;820" dur="2.4s" repeatCount="indefinite" />
+            </linearGradient>
           </defs>
-          <path d="M 190 0 L 190 24 L 1010 24 L 1010 0" stroke={isDark ? 'rgba(16,185,129,0.2)' : 'rgba(16,185,129,0.14)'} strokeWidth="9" fill="none" strokeLinejoin="round" />
-          <path d="M 190 0 L 190 24 L 600 24" stroke="#f59e0b" strokeWidth="3.5" fill="none" strokeLinejoin="round" filter="url(#busGlowMid)" />
-          <path d="M 1010 0 L 1010 24 L 600 24" stroke="#06b6d4" strokeWidth="3.5" fill="none" strokeLinejoin="round" filter="url(#busGlowMid)" />
-          <line x1="600" y1="0" x2="600" y2="48" stroke="#10b981" strokeWidth="4.5" filter="url(#busGlowMid)" />
-
-          <circle r="4.5" fill="#fde047" filter="url(#busGlowMid)">
-            <animateMotion dur="1.5s" repeatCount="indefinite" path="M 190 0 L 190 24 L 600 24 L 600 48" />
-          </circle>
-          <circle r="4.5" fill="#67e8f9" filter="url(#busGlowMid)">
-            <animateMotion dur="1.5s" repeatCount="indefinite" path="M 1010 0 L 1010 24 L 600 24 L 600 48" />
-          </circle>
-          <circle r="4.5" fill="#6ee7b7" filter="url(#busGlowMid)">
-            <animateMotion dur="1s" repeatCount="indefinite" path="M 600 0 L 600 48" />
-          </circle>
-
-          <circle cx="190" cy="24" r="5" fill="#f59e0b" filter="url(#busGlowMid)" />
-          <circle cx="600" cy="24" r="7" fill="#10b981" stroke="#ffffff" strokeWidth="2" filter="url(#busGlowMid)" />
-          <circle cx="1010" cy="24" r="5" fill="#06b6d4" filter="url(#busGlowMid)" />
+          <path d="M 190 0 L 190 24 L 1010 24 L 1010 0" stroke={isDark ? 'rgba(16,185,129,0.22)' : 'rgba(16,185,129,0.14)'} strokeWidth="9" fill="none" strokeLinejoin="round" />
+          <path d="M 190 0 L 190 24 L 600 24" stroke="url(#midLedLeft)" strokeWidth="4" fill="none" strokeLinejoin="round" filter="url(#ledGlowMid)" />
+          <path d="M 1010 0 L 1010 24 L 600 24" stroke="url(#midLedRight)" strokeWidth="4" fill="none" strokeLinejoin="round" filter="url(#ledGlowMid)" />
+          <line x1="600" y1="0" x2="600" y2="48" stroke="#10b981" strokeWidth="5" filter="url(#ledGlowMid)" />
         </svg>
       </div>
 
@@ -1101,28 +1100,34 @@ export function MasterDashboardView({
         </div>
       </div>
 
-      {/* ==================== GLOWING OUTGOING FLOW -> BOTTOM TELEMETRY TABLES ==================== */}
+      {/* ==================== CONTINUOUS GLOWING LED -> BOTTOM TELEMETRY TABLES ==================== */}
       <div className="hidden lg:block pointer-events-none shrink-0">
         <svg className="w-full h-5 block" viewBox="0 0 1200 44" preserveAspectRatio="none">
           <defs>
-            <filter id="busGlowBot" x="-20%" y="-40%" width="140%" height="180%">
-              <feGaussianBlur stdDeviation="2.5" result="blur" />
+            <filter id="ledGlowBot" x="-20%" y="-40%" width="140%" height="180%">
+              <feGaussianBlur stdDeviation="3" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
+            <linearGradient id="botLedLeft" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="44">
+              <stop offset="0%" stopColor="#d97706" />
+              <stop offset="50%" stopColor="#fef08a" />
+              <stop offset="100%" stopColor="#f59e0b" />
+              <animate attributeName="y1" values="-30;44;-30" dur="1.8s" repeatCount="indefinite" />
+              <animate attributeName="y2" values="14;88;14" dur="1.8s" repeatCount="indefinite" />
+            </linearGradient>
+            <linearGradient id="botLedRight" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="44">
+              <stop offset="0%" stopColor="#0891b2" />
+              <stop offset="50%" stopColor="#a5f3fc" />
+              <stop offset="100%" stopColor="#06b6d4" />
+              <animate attributeName="y1" values="-30;44;-30" dur="1.8s" repeatCount="indefinite" />
+              <animate attributeName="y2" values="14;88;14" dur="1.8s" repeatCount="indefinite" />
+            </linearGradient>
           </defs>
-          <line x1="300" y1="0" x2="300" y2="44" stroke="#f59e0b" strokeWidth="4" filter="url(#busGlowBot)" />
-          <line x1="900" y1="0" x2="900" y2="44" stroke="#06b6d4" strokeWidth="4" filter="url(#busGlowBot)" />
-          <circle r="4.5" fill="#fde047" filter="url(#busGlowBot)">
-            <animateMotion dur="1.1s" repeatCount="indefinite" path="M 300 0 L 300 44" />
-          </circle>
-          <circle r="4.5" fill="#67e8f9" filter="url(#busGlowBot)">
-            <animateMotion dur="1.1s" repeatCount="indefinite" path="M 900 0 L 900 44" />
-          </circle>
-          <circle cx="300" cy="4" r="5" fill="#f59e0b" filter="url(#busGlowBot)" />
-          <circle cx="900" cy="4" r="5" fill="#06b6d4" filter="url(#busGlowBot)" />
+          <line x1="300" y1="0" x2="300" y2="44" stroke="url(#botLedLeft)" strokeWidth="4.5" filter="url(#ledGlowBot)" />
+          <line x1="900" y1="0" x2="900" y2="44" stroke="url(#botLedRight)" strokeWidth="4.5" filter="url(#ledGlowBot)" />
         </svg>
       </div>
 
