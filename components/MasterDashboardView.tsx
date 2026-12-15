@@ -332,6 +332,7 @@ export function MasterDashboardView({
         inWindow(jc.date) ||
         inWindow(jc.production_start_date) ||
         inWindow(jc.production_end_date) ||
+        inWindow(jc.updated_at) ||
         inWindow(jc.created_at)
       );
     });
