@@ -630,13 +630,6 @@ export function MasterDashboardView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch relative mt-1 lg:mt-0 lg:flex-1 lg:min-h-0">
         {/* ================= LEFT PANEL: PRODUCTION BUS ================= */}
         <div className="lg:col-span-4 flex flex-col gap-1.5 order-2 lg:order-1 relative min-h-0">
-          {/* Top Terminal Block Lug */}
-          <div className="hidden lg:flex justify-center -mt-1.5 mb-0 pointer-events-none shrink-0">
-            <span className="px-3 py-0.5 rounded-t-md bg-amber-500 text-slate-950 font-mono text-[9px] font-black tracking-widest shadow">
-              PRODUCTION &amp; ASSEMBLY
-            </span>
-          </div>
-
           <div className={`rounded-2xl p-3 relative overflow-hidden flex-1 flex flex-col justify-between min-h-0 ${panelBox}`}>
             <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-red-500 via-amber-500 to-blue-600" />
             <div>
@@ -758,14 +751,8 @@ export function MasterDashboardView({
           </div>
         </div>
 
-        {/* ================= CENTER PANEL: SYNCHRO MAIN INCOMER ACB & MASTER BUS ================= */}
+        {/* ================= CENTER PANEL: SYNCHRO MAIN INCOMER & MASTER BUS ================= */}
         <div className="lg:col-span-4 flex flex-col gap-1.5 order-1 lg:order-2 relative min-h-0">
-          <div className="hidden lg:flex justify-center -mt-1.5 mb-0 pointer-events-none shrink-0">
-            <span className="px-3 py-0.5 rounded-t-md bg-blue-600 text-white font-mono text-[9px] font-black tracking-widest shadow">
-              SYNCHRO MASTER HUB
-            </span>
-          </div>
-
           <div className={`rounded-2xl border-2 border-blue-500/60 p-3 sm:p-4 flex flex-col items-center justify-center text-center relative overflow-hidden flex-1 min-h-0 ${panelBox}`}>
             {/* Internal Glowing Flow Conduits */}
             <svg className="hidden lg:block absolute inset-0 w-full h-full pointer-events-none opacity-65" viewBox="0 0 400 340" preserveAspectRatio="none">
@@ -857,12 +844,6 @@ export function MasterDashboardView({
 
         {/* ================= RIGHT PANEL: QUALITY & INTERLOCK BUS ================= */}
         <div className="lg:col-span-4 flex flex-col gap-1.5 order-3 relative min-h-0">
-          <div className="hidden lg:flex justify-center -mt-1.5 mb-0 pointer-events-none shrink-0">
-            <span className="px-3 py-0.5 rounded-t-md bg-cyan-500 text-slate-950 font-mono text-[9px] font-black tracking-widest shadow">
-              QUALITY CONTROL (QC)
-            </span>
-          </div>
-
           <div className={`rounded-2xl p-3 relative overflow-hidden flex-1 flex flex-col justify-between min-h-0 ${panelBox}`}>
             <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-cyan-500 via-violet-500 to-rose-500" />
             <div>
