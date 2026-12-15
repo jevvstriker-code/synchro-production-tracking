@@ -115,6 +115,7 @@ export function MasterDashboardView({
   const [latestQCRecords, setLatestQCRecords] = useState<(QCRecord & { log_date?: string; employee_name?: string })[]>([]);
   const [runningTimers, setRunningTimers] = useState<RunningTimerRow[]>([]);
   const [completedStages, setCompletedStages] = useState<CompletedStageRow[]>([]);
+  const [activeJobCardIdsInRange, setActiveJobCardIdsInRange] = useState<Set<string>>(() => new Set());
 
   const [processTargets, setProcessTargets] = useState<Record<number, number>>(getDefaultTargets);
   const [targetsUpdatedBy, setTargetsUpdatedBy] = useState<string>('System Default');
@@ -222,7 +223,7 @@ export function MasterDashboardView({
   // Fetch QC metrics, latest QC records, live running stage timers, completed stages, AND Supabase process_targets
   const loadMasterTelemetry = useCallback(async () => {
     try {
-      const [metricsRes, registersRes, timersRes, completedRes, targetsRes] = await Promise.all([
+      const [metricsRes, registersRes, timersRes, completedRes, startedRes, targetsRes] = await Promise.all([
         qcService.getDashboardMetrics(dateRange.qcPeriod, dateRange.start, dateRange.end),
         qcService.getAllRegisters(dateRange.qcPeriod, dateRange.start, dateRange.end),
         supabase
@@ -235,13 +236,28 @@ export function MasterDashboardView({
           .eq('status', 'completed')
           .gte('end_date', dateRange.targetStart)
           .lte('end_date', dateRange.targetEnd),
+        supabase
+          .from('stage_logs')
+          .select('job_card_id')
+          .gte('start_date', dateRange.targetStart)
+          .lte('start_date', dateRange.targetEnd),
         supabase.from('process_targets').select('*').order('stage_index', { ascending: true }),
       ]);
 
       setQcMetrics(metricsRes);
       setLatestQCRecords((registersRes?.qcRecords || []).slice(0, 8));
       setRunningTimers((timersRes.data || []) as RunningTimerRow[]);
-      setCompletedStages((completedRes.data || []) as CompletedStageRow[]);
+      const completedRows = (completedRes.data || []) as CompletedStageRow[];
+      setCompletedStages(completedRows);
+
+      const rangeIds = new Set<string>();
+      completedRows.forEach((r) => {
+        if (r.job_card_id) rangeIds.add(r.job_card_id);
+      });
+      (startedRes.data || []).forEach((r: { job_card_id?: string }) => {
+        if (r.job_card_id) rangeIds.add(r.job_card_id);
+      });
+      setActiveJobCardIdsInRange(rangeIds);
 
       if (!targetsRes.error && targetsRes.data && targetsRes.data.length > 0) {
         const map: Record<number, number> = getDefaultTargets();
@@ -303,14 +319,23 @@ export function MasterDashboardView({
     if (timeMode === 'live') return jobCards;
     const start = dateRange.start || '';
     const end = dateRange.end || '';
-    return jobCards.filter((jc) => {
-      const d = (jc.date || jc.production_start_date || jc.created_at || '').slice(0, 10);
+    const inWindow = (raw?: string | null) => {
+      const d = (raw || '').slice(0, 10);
       if (!d) return false;
       if (start && d < start) return false;
       if (end && d > end) return false;
       return true;
+    };
+    return jobCards.filter((jc) => {
+      if (activeJobCardIdsInRange.has(jc.id)) return true;
+      return (
+        inWindow(jc.date) ||
+        inWindow(jc.production_start_date) ||
+        inWindow(jc.production_end_date) ||
+        inWindow(jc.created_at)
+      );
     });
-  }, [jobCards, timeMode, dateRange]);
+  }, [jobCards, timeMode, dateRange, activeJobCardIdsInRange]);
 
   const prodStats = useMemo(() => {
     const activeFloor = scopedJobCards.filter((j) => j.status !== 'completed' && j.status !== 'dispatched');
