@@ -159,7 +159,7 @@ export function MasterDashboardView({
         targetStart: todayStr,
         targetEnd: todayStr,
         daysCount: 1,
-        label: 'LIVE MIMIC • REAL-TIME BUS',
+        label: 'LIVE PLANT TELEMETRY',
       };
     }
     if (timeMode === 'today') {
@@ -808,7 +808,7 @@ export function MasterDashboardView({
               SYNCHRO ELECTRICALS
             </h2>
             <p className="text-[10px] text-slate-500 font-mono font-bold relative z-10">
-              PRODUCTION &amp; QUALITY BUSBAR HUB
+              PRODUCTION &amp; QUALITY CONTROL HUB
             </p>
 
             {/* 4 Digital Panel Meters */}
@@ -1029,7 +1029,7 @@ export function MasterDashboardView({
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-sm sm:text-base font-black font-mono uppercase tracking-tight">
-                  PROCESS BUS • TARGET VS ACTUAL PRODUCTION
+                  TARGET VS ACTUAL PRODUCTION (BY PROCESS)
                 </h3>
                 <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-black bg-emerald-500/20 text-emerald-500 border border-emerald-500/40">
                   {processTargetRows.totalActual} / {processTargetRows.totalTarget} ({processTargetRows.overallPct}%)
