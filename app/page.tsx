@@ -1329,16 +1329,25 @@ export default function HomePage() {
                 }}
                 onSelectStage={async (shortLabel) => {
                   try {
-                    const matched = PRODUCTION_STAGES.find((s) =>
-                      (s.name.split(' ')[0] + ' ' + (s.name.split(' ')[1] || '')).trim().toLowerCase() ===
-                      shortLabel.trim().toLowerCase()
-                    );
-                    const stageName = matched ? matched.name : shortLabel;
-                    const { data } = await supabase
+                    const cleanLabel = shortLabel.trim();
+                    const numMatch = cleanLabel.match(/^(\d+)\.\s*(.*)$/);
+                    let stageIdx = numMatch ? Number(numMatch[1]) - 1 : -1;
+                    if (stageIdx < 0 || stageIdx >= PRODUCTION_STAGES.length) {
+                      const stripped = (numMatch ? numMatch[2] : cleanLabel).trim().toLowerCase();
+                      stageIdx = PRODUCTION_STAGES.findIndex(
+                        (s) =>
+                          s.name.toLowerCase() === stripped ||
+                          s.name.toLowerCase().startsWith(stripped)
+                      );
+                    }
+                    const stageName = stageIdx >= 0 ? PRODUCTION_STAGES[stageIdx].name : cleanLabel;
+                    const query = supabase
                       .from('stage_logs')
-                      .select('job_card_id, stage_name, status, operator_name, end_date, duration_hours')
-                      .eq('stage_name', stageName)
+                      .select('job_card_id, stage_index, stage_name, status, operator_name, end_date, duration_hours')
                       .eq('status', 'completed');
+                    const { data } = stageIdx >= 0
+                      ? await query.eq('stage_index', stageIdx)
+                      : await query.eq('stage_name', stageName);
                     const jcMap = new Map(jobCards.map((j) => [j.id, j]));
                     const items = (data || []).map((row: any) => {
                       const jc = jcMap.get(row.job_card_id);

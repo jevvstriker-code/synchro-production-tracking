@@ -222,6 +222,7 @@ export function FlexibleChartCard({
               pointBorderWidth: 2,
               pointRadius: 4.5,
               pointHoverRadius: 6,
+              pointHitRadius: 18,
             },
           ],
         },
@@ -229,6 +230,7 @@ export function FlexibleChartCard({
           responsive: true,
           maintainAspectRatio: false,
           animation: false,
+          interaction: { mode: 'index', intersect: false },
           plugins: { legend: { display: false } },
           scales: {
             y: { beginAtZero: true, ticks: { color: tickColor, precision: 0, maxTicksLimit: 6 }, grid: { color: gridColor } },
