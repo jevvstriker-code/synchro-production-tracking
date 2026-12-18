@@ -15,10 +15,23 @@ export function formatLocalDateDaysAgo(days: number): string {
   return formatLocalDate(d);
 }
 
-/** Compute active working elapsed seconds for a stage, respecting pause state */
+/** Returns true if local wall-clock time is at or past 7:00 PM (19:00) */
+export function hasReached7PMCutoff(d: Date = new Date()): boolean {
+  return d.getHours() >= 19;
+}
+
+/** Returns local 7:00 PM (19:00:00.000) timestamp in ms for the date of `anchorMs` */
+export function get7PMCutoffMs(anchorMs: number): number {
+  const d = new Date(anchorMs);
+  d.setHours(19, 0, 0, 0);
+  return d.getTime();
+}
+
+/** Compute active working elapsed seconds for a stage, respecting pause state and 7 PM cutoff */
 export function computeStageElapsedSeconds(
   stage: Pick<StageLog, 'status' | 'is_timer_paused' | 'accumulated_seconds' | 'last_resumed_at' | 'started_at'>,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  allowOvertime: boolean = false
 ): number {
   let total = Math.max(0, Number(stage.accumulated_seconds) || 0);
   if (stage.status !== 'in_progress') return total;
@@ -28,7 +41,14 @@ export function computeStageElapsedSeconds(
   if (anchorIso) {
     const startMs = new Date(anchorIso).getTime();
     if (!Number.isNaN(startMs)) {
-      total += Math.max(0, Math.floor((nowMs - startMs) / 1000));
+      let effectiveNowMs = nowMs;
+      if (!allowOvertime) {
+        const cutoffMs = get7PMCutoffMs(startMs);
+        if (startMs < cutoffMs && effectiveNowMs > cutoffMs) {
+          effectiveNowMs = cutoffMs;
+        }
+      }
+      total += Math.max(0, Math.floor((effectiveNowMs - startMs) / 1000));
     }
   }
   return total;

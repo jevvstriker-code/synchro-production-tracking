@@ -234,6 +234,7 @@ export default function HomePage() {
     try {
       const activeStart = isProdCustomDate ? prodStartDate : undefined;
       const activeEnd = isProdCustomDate ? prodEndDate : undefined;
+      await stageLogService.autoPauseTimersAt7PM();
       const [cards, lines, reworks, audits, analytics, qcRes, qcAlerts] = await Promise.all([
         jobCardService.getAllJobCards(),
         assemblyLineService.getAll(),

@@ -247,6 +247,26 @@ export const approvalService = {
           .eq('id', logId);
         if (logErr) throw logErr;
       }
+    } else if (req.request_type === 'overtime_extend') {
+      const { stageId } = payload || {};
+      if (stageId) {
+        const { data: st } = await supabase
+          .from('stage_logs')
+          .select('id, status, is_timer_paused')
+          .eq('id', stageId)
+          .maybeSingle();
+        if (st && st.status === 'in_progress' && st.is_timer_paused) {
+          const nowIso = new Date().toISOString();
+          await supabase
+            .from('stage_logs')
+            .update({
+              is_timer_paused: false,
+              last_resumed_at: nowIso,
+              updated_at: nowIso,
+            })
+            .eq('id', stageId);
+        }
+      }
     }
 
     // 3. Mark request as approved

@@ -6,7 +6,7 @@ import { stageLogService } from '@/services/stageLogService';
 import { auditService } from '@/services/auditService';
 import { approvalService } from '@/services/approvalService';
 import { useAuth } from '@/components/AuthContext';
-import { formatLocalDate, computeStageElapsedSeconds, formatSecondsHMS } from '@/lib/timeUtils';
+import { formatLocalDate, computeStageElapsedSeconds, formatSecondsHMS, hasReached7PMCutoff } from '@/lib/timeUtils';
 import {
   X,
   Play,
@@ -44,6 +44,8 @@ export function FastStageWizardModal({
   const [activeStepIndex, setActiveStepIndex] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [liveElapsed, setLiveElapsed] = useState<string>('00:00:00');
+  const [hasOvertimeApproval, setHasOvertimeApproval] = useState<boolean>(false);
+  const [overtimeReason, setOvertimeReason] = useState<string>('');
 
   // Form states for current stage
   const [operatorName, setOperatorName] = useState<string>('');
@@ -98,12 +100,23 @@ export function FastStageWizardModal({
     }
   }, [activeStepIndex, currentStage, currentUser]);
 
-  // Live stopwatch counter effect (respects pause/resume cleanly)
+  // Check approved overtime extension for today when modal opens
+  useEffect(() => {
+    if (!isOpen || !jobCard) return;
+    stageLogService
+      .hasApprovedOvertimeToday(jobCard.job_card_no)
+      .then((ok) => setHasOvertimeApproval(ok))
+      .catch(() => setHasOvertimeApproval(false));
+  }, [isOpen, jobCard]);
+
+  // Live stopwatch counter effect (respects pause/resume and 7 PM cutoff cleanly)
   useEffect(() => {
     let interval: any = null;
     if (currentStage && (currentStage.status === 'in_progress' || currentStage.status === 'delayed')) {
       const updateTimer = () => {
-        setLiveElapsed(formatSecondsHMS(computeStageElapsedSeconds(currentStage)));
+        setLiveElapsed(
+          formatSecondsHMS(computeStageElapsedSeconds(currentStage, Date.now(), hasOvertimeApproval || isAdmin))
+        );
       };
       updateTimer();
       if (!currentStage.is_timer_paused) {
@@ -115,7 +128,7 @@ export function FastStageWizardModal({
     return () => {
       if (interval) clearInterval(interval);
     };
-  }, [currentStage]);
+  }, [currentStage, hasOvertimeApproval, isAdmin]);
 
   if (!isOpen || !jobCard || !currentStage) return null;
 
@@ -146,8 +159,51 @@ export function FastStageWizardModal({
     }
   };
 
+  const isAfter7PM = hasReached7PMCutoff();
+  const isBlockedBy7PM = isAfter7PM && !isAdmin && !hasOvertimeApproval;
+
+  // Handler: Request Overtime Extension after 7:00 PM
+  const handleRequestOvertime = async () => {
+    setIsSubmitting(true);
+    setStatusMessage(null);
+    try {
+      await approvalService.createRequest({
+        request_type: 'overtime_extend',
+        job_card_no: jobCard.job_card_no,
+        panel_name: jobCard.product_name,
+        stage_name: currentStage.stage_name,
+        requester_name: currentUser?.full_name || operatorName.trim() || 'Shop Floor',
+        requester_role: currentUser?.role || 'supervisor',
+        requester_id: currentUser?.id,
+        action_payload: {
+          jobCardId: jobCard.id,
+          stageId: currentStage.id,
+          stageIndex: activeStepIndex,
+          reason: overtimeReason.trim() || 'Overtime work after 7:00 PM',
+        },
+      });
+      setOvertimeReason('');
+      setStatusMessage({
+        text: '⏳ Overtime extension request sent to Admin Portal! Timer will resume once approved.',
+        type: 'success',
+      });
+    } catch (e: any) {
+      console.error('Error requesting overtime:', e);
+      setStatusMessage({ text: 'Failed to submit overtime request: ' + e.message, type: 'error' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   // Handler: Resume Stage Working Timer
   const handleResumeTimer = async () => {
+    if (isBlockedBy7PM) {
+      setStatusMessage({
+        text: '⏰ 7:00 PM Shift Cutoff reached. Please request Overtime Extension for Admin approval to resume.',
+        type: 'error',
+      });
+      return;
+    }
     setIsSubmitting(true);
     setStatusMessage(null);
     try {
@@ -187,6 +243,13 @@ export function FastStageWizardModal({
     }
     if (!canUpdateStages) {
       setStatusMessage({ text: 'Your account does not have permission to update production stages.', type: 'error' });
+      return;
+    }
+    if (isBlockedBy7PM) {
+      setStatusMessage({
+        text: '⏰ 7:00 PM Shift Cutoff reached. Request Overtime Extension for Admin approval to start stages after 7 PM.',
+        type: 'error',
+      });
       return;
     }
     if (!operatorName.trim()) {
@@ -233,6 +296,13 @@ export function FastStageWizardModal({
     }
     if (!canUpdateStages) {
       setStatusMessage({ text: 'Your account does not have permission to update production stages.', type: 'error' });
+      return;
+    }
+    if (isBlockedBy7PM) {
+      setStatusMessage({
+        text: '⏰ 7:00 PM Shift Cutoff reached. Request Overtime Extension for Admin approval to start stages after 7 PM.',
+        type: 'error',
+      });
       return;
     }
     if (!operatorName.trim()) {
@@ -720,6 +790,35 @@ export function FastStageWizardModal({
             </button>
           </div>
 
+          {/* 7:00 PM Shift Cutoff & Overtime Approval Request */}
+          {isBlockedBy7PM && (
+            <div className="bg-amber-50 border border-amber-300 text-amber-900 px-3.5 py-2.5 rounded-xl text-xs space-y-2 animate-in fade-in">
+              <div className="flex items-center space-x-2 font-bold">
+                <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  7:00 PM Shift Cutoff Reached — All panel timers auto-paused. Admin approval is required to extend work.
+                </span>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  placeholder="Overtime reason (e.g. Urgent dispatch)"
+                  value={overtimeReason}
+                  onChange={(e) => setOvertimeReason(e.target.value)}
+                  className="flex-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-slate-900 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={handleRequestOvertime}
+                  className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs whitespace-nowrap disabled:opacity-50"
+                >
+                  Request Overtime Approval
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Parallel Work Mode Notice */}
           {!isPreviousStageCompleted && (
             <div className="bg-blue-50 border border-blue-200 text-blue-800 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center space-x-2 animate-in fade-in">
@@ -744,7 +843,7 @@ export function FastStageWizardModal({
             ) : currentStage.status === 'pending' ? (
               <button
                 type="button"
-                disabled={isSubmitting}
+                disabled={isSubmitting || isBlockedBy7PM}
                 onClick={handleStartStage}
                 className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold shadow-md hover:shadow-lg transition flex items-center justify-center space-x-2"
               >
@@ -756,7 +855,7 @@ export function FastStageWizardModal({
                 {currentStage.is_timer_paused ? (
                   <button
                     type="button"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || isBlockedBy7PM}
                     onClick={handleResumeTimer}
                     className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow transition flex items-center space-x-1.5"
                     title="Resume active stopwatch timer"

@@ -883,6 +883,8 @@ export function AdminPortalView() {
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                               : req.request_type === 'qc_report_edit'
                               ? 'bg-cyan-50 text-cyan-700 border-cyan-200'
+                              : req.request_type === 'overtime_extend'
+                              ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
                               : 'bg-amber-50 text-amber-700 border-amber-200'
                           }`}
                         >

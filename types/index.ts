@@ -44,7 +44,8 @@ export type ApprovalRequestType =
   | 'rework_log'
   | 'panel_assign'
   | 'report_edit'
-  | 'qc_report_edit';
+  | 'qc_report_edit'
+  | 'overtime_extend';
 
 export interface ApprovalRequest {
   id: string;

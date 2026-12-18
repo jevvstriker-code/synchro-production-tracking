@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase/client';
 import { StageLog, PRODUCTION_STAGES } from '@/types';
-import { formatLocalDate, computeStageElapsedSeconds } from '@/lib/timeUtils';
+import { formatLocalDate, computeStageElapsedSeconds, hasReached7PMCutoff } from '@/lib/timeUtils';
 
 export const stageLogService = {
   async getStagesForJobCard(jobCardId: string): Promise<StageLog[]> {
@@ -315,5 +315,77 @@ export const stageLogService = {
       throw error;
     }
     return data as StageLog;
-  }
+  },
+
+  /** Check if a job card has an approved overtime extension after 7 PM today */
+  async hasApprovedOvertimeToday(jobCardNo: string): Promise<boolean> {
+    if (!jobCardNo) return false;
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const { data, error } = await supabase
+      .from('approval_requests')
+      .select('id')
+      .eq('request_type', 'overtime_extend')
+      .eq('status', 'approved')
+      .eq('job_card_no', jobCardNo)
+      .gte('created_at', todayStart.toISOString())
+      .limit(1);
+    if (error) return false;
+    return (data || []).length > 0;
+  },
+
+  /** Auto-pause all running timers at/after 7:00 PM unless approved for overtime today */
+  async autoPauseTimersAt7PM(): Promise<number> {
+    const now = new Date();
+    if (!hasReached7PMCutoff(now)) return 0;
+
+    const { data: runningStages, error } = await supabase
+      .from('stage_logs')
+      .select('*')
+      .eq('status', 'in_progress')
+      .eq('is_timer_paused', false);
+
+    if (error || !runningStages || runningStages.length === 0) return 0;
+
+    const todayStart = new Date(now);
+    todayStart.setHours(0, 0, 0, 0);
+
+    const { data: approvedOvertime } = await supabase
+      .from('approval_requests')
+      .select('action_payload')
+      .eq('request_type', 'overtime_extend')
+      .eq('status', 'approved')
+      .gte('created_at', todayStart.toISOString());
+
+    const exemptJobCardIds = new Set<string>();
+    const exemptStageIds = new Set<string>();
+    (approvedOvertime || []).forEach((row: any) => {
+      if (row.action_payload?.jobCardId) exemptJobCardIds.add(row.action_payload.jobCardId);
+      if (row.action_payload?.stageId) exemptStageIds.add(row.action_payload.stageId);
+    });
+
+    const nowMs = now.getTime();
+    const nowIso = now.toISOString();
+    let pausedCount = 0;
+
+    for (const st of runningStages as StageLog[]) {
+      if (exemptStageIds.has(st.id) || exemptJobCardIds.has(st.job_card_id)) continue;
+
+      const cappedSeconds = computeStageElapsedSeconds(st, nowMs, false);
+      const { error: upErr } = await supabase
+        .from('stage_logs')
+        .update({
+          is_timer_paused: true,
+          accumulated_seconds: cappedSeconds,
+          last_resumed_at: null,
+          updated_at: nowIso,
+        })
+        .eq('id', st.id)
+        .eq('is_timer_paused', false);
+
+      if (!upErr) pausedCount++;
+    }
+
+    return pausedCount;
+  },
 };
