@@ -28,6 +28,7 @@ import {
 import { JobCard, AssemblyLine, PRODUCTION_STAGES, ReworkRecord, QCDashboardMetrics, QCRecord } from '@/types';
 import { qcService } from '@/services/qcService';
 import { supabase } from '@/lib/supabase/client';
+import { formatDisplayDate } from '@/lib/timeUtils';
 import { useTheme } from '@/components/ThemeContext';
 import { useAuth } from '@/components/AuthContext';
 
@@ -170,7 +171,7 @@ export function MasterDashboardView({
         targetStart: todayStr,
         targetEnd: todayStr,
         daysCount: 1,
-        label: `TODAY • ${todayStr}`,
+        label: `TODAY • ${formatDisplayDate(todayStr)}`,
       };
     }
     if (timeMode === 'week') {
@@ -187,7 +188,7 @@ export function MasterDashboardView({
         targetStart: startStr,
         targetEnd: todayStr,
         daysCount,
-        label: `THIS WEEK • ${startStr} → ${todayStr}`,
+        label: `THIS WEEK • ${formatDisplayDate(startStr)} → ${formatDisplayDate(todayStr)}`,
       };
     }
     if (timeMode === 'month') {
@@ -201,7 +202,7 @@ export function MasterDashboardView({
         targetStart: startStr,
         targetEnd: todayStr,
         daysCount,
-        label: `THIS MONTH • ${startStr} → ${todayStr}`,
+        label: `THIS MONTH • ${formatDisplayDate(startStr)} → ${formatDisplayDate(todayStr)}`,
       };
     }
     const s = customStart || todayStr;
@@ -216,7 +217,7 @@ export function MasterDashboardView({
       targetStart: s,
       targetEnd: e,
       daysCount,
-      label: `CUSTOM • ${s} → ${e}`,
+      label: `CUSTOM • ${formatDisplayDate(s)} → ${formatDisplayDate(e)}`,
     };
   }, [timeMode, customStart, customEnd]);
 
@@ -494,7 +495,7 @@ export function MasterDashboardView({
               {now.toLocaleTimeString('en-IN', { hour12: false })}
             </span>
             <span className="text-[10px] font-mono font-bold text-slate-500">
-              {now.toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}
+              {formatDisplayDate(toISODate(now))}
             </span>
           </div>
         </div>
@@ -1217,7 +1218,7 @@ export function MasterDashboardView({
                       <span className="font-bold truncate">{q.item_name}</span>
                     </div>
                     <p className="text-[11px] font-mono text-slate-500 truncate">
-                      {q.log_date} • {q.stage} • {q.employee_name || 'QC'}
+                      {formatDisplayDate(q.log_date)} • {q.stage} • {q.employee_name || 'QC'}
                     </p>
                   </div>
                   <span

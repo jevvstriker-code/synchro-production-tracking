@@ -8,6 +8,7 @@ import { reworkService } from '@/services/reworkService';
 import { approvalService } from '@/services/approvalService';
 import { auditService } from '@/services/auditService';
 import { supabase } from '@/lib/supabase/client';
+import { formatDisplayDate } from '@/lib/timeUtils';
 import { useAuth } from '@/components/AuthContext';
 import { X, Printer, ShieldCheck, FileText, Pencil, Send, CheckCircle2 } from 'lucide-react';
 
@@ -530,7 +531,7 @@ export function PrintablePanelReportModal({
                   Start & Target Date
                 </span>
                 <span className="font-mono text-slate-800 font-bold block text-xs leading-normal">
-                  {activeCard.production_start_date} ➔ {activeCard.production_end_date || 'In Progress'}
+                  {formatDisplayDate(activeCard.production_start_date)} ➔ {activeCard.production_end_date ? formatDisplayDate(activeCard.production_end_date) : 'In Progress'}
                 </span>
               </div>
             </div>

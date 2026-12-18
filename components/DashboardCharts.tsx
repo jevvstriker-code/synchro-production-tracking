@@ -16,6 +16,8 @@ interface DashboardChartsProps {
     efficiency: number;
   }[];
   onSelectLine: (lineName: string) => void;
+  onSelectDelayReason?: (reason: string) => void;
+  onSelectStage?: (stageLabel: string) => void;
 }
 
 export function DashboardCharts({
@@ -23,6 +25,8 @@ export function DashboardCharts({
   stageVelocity,
   lineBreakdown,
   onSelectLine,
+  onSelectDelayReason,
+  onSelectStage,
 }: DashboardChartsProps) {
   const delayLabels = Object.keys(delayCauses);
   const delayValues = Object.values(delayCauses);
@@ -90,6 +94,7 @@ export function DashboardCharts({
         <FlexibleChartCard
           title="Delay & Bottleneck Analytics"
           subtitle="Cumulative root causes triggering workstation wait times."
+          badgeText="Click to view details"
           icon={
             <div className="p-2 bg-amber-50 text-amber-600 rounded-xl shrink-0">
               <AlertTriangle className="w-4 h-4" />
@@ -100,11 +105,13 @@ export function DashboardCharts({
           valueLabel="Delays"
           defaultType="bar"
           emptyLabel="No Delays Logged"
+          onSelectLabel={onSelectDelayReason}
         />
 
         <FlexibleChartCard
           title="11 Manufacturing Stages Velocity"
           subtitle="Panel throughput clearing each sequential manufacturing stage."
+          badgeText="Click to view details"
           icon={
             <div className="p-2 bg-blue-50 text-blue-600 rounded-xl shrink-0">
               <TrendingUp className="w-4 h-4" />
@@ -115,6 +122,7 @@ export function DashboardCharts({
           valueLabel="Completed"
           defaultType="line"
           emptyLabel="No Stage Data"
+          onSelectLabel={onSelectStage}
         />
       </div>
     </div>

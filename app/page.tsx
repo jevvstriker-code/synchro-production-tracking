@@ -30,7 +30,7 @@ import { analyticsService } from '@/services/analyticsService';
 import { assemblyLineService } from '@/services/assemblyLineService';
 import { approvalService } from '@/services/approvalService';
 import { qcService } from '@/services/qcService';
-import { formatLocalDate, formatLocalDateDaysAgo } from '@/lib/timeUtils';
+import { formatLocalDate, formatLocalDateDaysAgo, formatDisplayDate } from '@/lib/timeUtils';
 import { supabase, supabaseQC } from '@/lib/supabase/client';
 import { JobCard, StageLog, ReworkLog, AuditTrail, AssemblyLine, PRODUCTION_STAGES, ASSEMBLY_LINES } from '@/types';
 import { ReworkRecord } from '@/types/qc';
@@ -153,6 +153,19 @@ export default function HomePage() {
   const [resolvingQCAlert, setResolvingQCAlert] = useState<ReworkRecord | null>(null);
   const [qcFixActionText, setQcFixActionText] = useState<string>('');
   const [qcFixNotesText, setQcFixNotesText] = useState<string>('');
+  const [prodDrilldown, setProdDrilldown] = useState<{
+    title: string;
+    subtitle: string;
+    items: {
+      jobCardNo: string;
+      productName: string;
+      line: string;
+      stageName: string;
+      operator: string;
+      date: string;
+      extra: string;
+    }[];
+  } | null>(null);
   const [isSubmittingQCFix, setIsSubmittingQCFix] = useState<boolean>(false);
 
   // Selection state for multiple records print
@@ -1286,6 +1299,68 @@ export default function HomePage() {
                   setSelectedAssemblyLine(line);
                   setActiveTab('assembly-lines');
                 }}
+                onSelectDelayReason={async (reason) => {
+                  try {
+                    const { data } = await supabase
+                      .from('stage_logs')
+                      .select('job_card_id, stage_name, delay_reason, delay_notes, start_date, operator_name')
+                      .eq('delay_reason', reason);
+                    const jcMap = new Map(jobCards.map((j) => [j.id, j]));
+                    const items = (data || []).map((row: any) => {
+                      const jc = jcMap.get(row.job_card_id);
+                      return {
+                        jobCardNo: jc?.job_card_no || row.job_card_id,
+                        productName: jc?.product_name || 'Panel',
+                        line: jc?.assemblyLine || jc?.assembly_line || '—',
+                        stageName: row.stage_name || '—',
+                        operator: row.operator_name || '—',
+                        date: formatDisplayDate(row.start_date),
+                        extra: row.delay_notes || reason,
+                      };
+                    });
+                    setProdDrilldown({
+                      title: `Delay Root Cause: ${reason}`,
+                      subtitle: `${items.length} stage record(s) logged with this delay`,
+                      items,
+                    });
+                  } catch (e) {
+                    console.error('Delay drilldown error:', e);
+                  }
+                }}
+                onSelectStage={async (shortLabel) => {
+                  try {
+                    const matched = PRODUCTION_STAGES.find((s) =>
+                      (s.name.split(' ')[0] + ' ' + (s.name.split(' ')[1] || '')).trim().toLowerCase() ===
+                      shortLabel.trim().toLowerCase()
+                    );
+                    const stageName = matched ? matched.name : shortLabel;
+                    const { data } = await supabase
+                      .from('stage_logs')
+                      .select('job_card_id, stage_name, status, operator_name, end_date, duration_hours')
+                      .eq('stage_name', stageName)
+                      .eq('status', 'completed');
+                    const jcMap = new Map(jobCards.map((j) => [j.id, j]));
+                    const items = (data || []).map((row: any) => {
+                      const jc = jcMap.get(row.job_card_id);
+                      return {
+                        jobCardNo: jc?.job_card_no || row.job_card_id,
+                        productName: jc?.product_name || 'Panel',
+                        line: jc?.assemblyLine || jc?.assembly_line || '—',
+                        stageName: row.stage_name || stageName,
+                        operator: row.operator_name || '—',
+                        date: formatDisplayDate(row.end_date),
+                        extra: row.duration_hours ? `${Number(row.duration_hours).toFixed(1)}h` : 'Completed',
+                      };
+                    });
+                    setProdDrilldown({
+                      title: `Stage Completed: ${stageName}`,
+                      subtitle: `${items.length} panel(s) cleared this stage`,
+                      items,
+                    });
+                  } catch (e) {
+                    console.error('Stage drilldown error:', e);
+                  }
+                }}
               />
             )}
 
@@ -1713,7 +1788,7 @@ export default function HomePage() {
                         <td className="py-2.5 px-3 font-semibold text-slate-900">{jc.product_name}</td>
                         <td className="py-2.5 px-3">{jc.assemblyLine}</td>
                         <td className="py-2.5 px-3">{jc.panel_type}</td>
-                        <td className="py-2.5 px-3 text-slate-500">{jc.date}</td>
+                        <td className="py-2.5 px-3 text-slate-500">{formatDisplayDate(jc.date)}</td>
                         <td className="py-2.5 px-3 text-slate-500">
                           {jc.supervisor_name} / {jc.ppc_name}
                         </td>
@@ -2867,6 +2942,60 @@ export default function HomePage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* 5.5 Production Chart Drilldown Modal */}
+      {prodDrilldown && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
+            <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+              <div>
+                <h3 className="font-bold text-sm sm:text-base text-slate-900">{prodDrilldown.title}</h3>
+                <p className="text-xs text-slate-500">{prodDrilldown.subtitle} • Click any row to open Stage Wizard</p>
+              </div>
+              <button
+                onClick={() => setProdDrilldown(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto flex-1">
+              {prodDrilldown.items.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-8">No matching stage records found.</p>
+              ) : (
+                <div className="space-y-2">
+                  {prodDrilldown.items.map((it, idx) => (
+                    <div
+                      key={it.jobCardNo + idx}
+                      onClick={() => {
+                        setProdDrilldown(null);
+                        handleOpenWizard(it.jobCardNo);
+                      }}
+                      className="p-3 rounded-xl border border-slate-200 hover:border-blue-400 bg-slate-50/70 hover:bg-blue-50/40 cursor-pointer transition flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono font-bold text-blue-600">{it.jobCardNo}</span>
+                          <span className="font-bold text-slate-900 truncate">{it.productName}</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          {it.line} • {it.stageName} • Operator: {it.operator}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="block font-semibold text-slate-700">{it.date}</span>
+                        <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold">
+                          {it.extra}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

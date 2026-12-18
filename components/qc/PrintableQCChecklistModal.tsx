@@ -7,6 +7,7 @@ import { F_QC_04_SECTIONS } from '@/data/qcChecklistTemplate';
 import { approvalService } from '@/services/approvalService';
 import { auditService } from '@/services/auditService';
 import { supabaseQC } from '@/lib/supabase/client';
+import { formatDisplayDate } from '@/lib/timeUtils';
 import { useAuth } from '@/components/AuthContext';
 import { X, Printer, ClipboardCheck, Pencil, Send, ShieldCheck, CheckCircle2 } from 'lucide-react';
 
@@ -409,7 +410,7 @@ export function PrintableQCChecklistModal({
                   </div>
                   <div className="p-1.5">
                     <span className="font-bold">Inspection Date :- </span>
-                    <span>{activeData.inspectionDate || '—'}</span>
+                    <span>{formatDisplayDate(activeData.inspectionDate)}</span>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 divide-x divide-slate-400">
@@ -541,7 +542,7 @@ export function PrintableQCChecklistModal({
             <div className="border-t-2 border-slate-900 p-2 grid grid-cols-3 gap-2 text-[10px] font-bold">
               <div>INSPECTOR NAME : {activeData.inspectorName || '____________________'}</div>
               <div>INSPECTOR SIGN : {activeData.inspectorSign || '____________________'}</div>
-              <div>DATE : {activeData.inspectionDate || '____________'}</div>
+              <div>DATE : {activeData.inspectionDate ? formatDisplayDate(activeData.inspectionDate) : '____________'}</div>
             </div>
             <div className="border-t border-slate-400 p-2 flex items-center justify-between text-[10px]">
               <span className="font-bold">

@@ -14,6 +14,7 @@ import { DrilldownModal } from '@/components/qc/DrilldownModal';
 import { QCItemWizardModal, QCItemForm } from '@/components/qc/QCItemWizardModal';
 import { PrintableQCChecklistModal } from '@/components/qc/PrintableQCChecklistModal';
 import { createDefaultChecklistData } from '@/data/qcChecklistTemplate';
+import { formatDisplayDate, formatDisplayDateTime, formatDurationBetween } from '@/lib/timeUtils';
 import {
   Microscope,
   Calendar,
@@ -861,7 +862,7 @@ export function QCManagementView() {
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-bold text-slate-900 text-sm whitespace-nowrap">
-                              {log.entry_date}
+                              {formatDisplayDate(log.entry_date)}
                             </span>
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${
@@ -944,7 +945,7 @@ export function QCManagementView() {
                       return (
                         <tr key={log.id} className="hover:bg-slate-50/70 transition">
                           <td className="p-3.5 font-semibold text-slate-900 whitespace-nowrap">
-                            {log.entry_date}
+                            {formatDisplayDate(log.entry_date)}
                           </td>
                           <td className="p-3.5 whitespace-nowrap">
                             <span
@@ -1507,7 +1508,11 @@ export function QCManagementView() {
                     No defects found.
                   </div>
                 ) : (
-                  filteredReworks.map((r, idx) => (
+                  filteredReworks.map((r, idx) => {
+                    const raisedAt = r.created_at || r.issue_date;
+                    const doneAt = r.floor_fixed_at || (r.verification_status === 'OK' ? r.updated_at : null);
+                    const reworkDuration = formatDurationBetween(raisedAt, doneAt);
+                    return (
                     <div
                       key={idx}
                       className={`border rounded-2xl p-3.5 space-y-2 text-xs ${
@@ -1539,10 +1544,20 @@ export function QCManagementView() {
                                 ? 'Fixed by Floor • Verify'
                                 : 'Waiting Floor Fix'}
                             </span>
+                            {reworkDuration && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                                ⏱ {reworkDuration}
+                              </span>
+                            )}
                           </div>
-                          <span className="text-[10px] font-semibold text-slate-500">
-                            {r.issue_date} • {r.stage} • Qty: {r.qty}
+                          <span className="text-[10px] font-semibold text-slate-500 block">
+                            Raised: {formatDisplayDateTime(raisedAt)} • {r.stage} • Qty: {r.qty}
                           </span>
+                          {doneAt && (
+                            <span className="text-[10px] font-semibold text-emerald-700 block">
+                              Rework Done: {formatDisplayDateTime(doneAt)}
+                            </span>
+                          )}
                           <h4 className="font-bold text-slate-900 text-sm">{r.item_name}</h4>
                           <p className="font-semibold text-rose-600 text-xs mt-0.5">{r.reason}</p>
                         </div>
@@ -1579,7 +1594,8 @@ export function QCManagementView() {
                         </button>
                       </div>
                     </div>
-                  ))
+                  );
+                  })
                 )}
               </div>
 
@@ -1588,7 +1604,7 @@ export function QCManagementView() {
                 <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 text-rose-600 text-[11px] font-bold uppercase tracking-wider border-b border-rose-100">
-                    <th className="p-3">Issue Date</th>
+                    <th className="p-3">Raised / Rework Time</th>
                     <th className="p-3">Item / Panel &amp; JC</th>
                     <th className="p-3">Stage</th>
                     <th className="p-3">Defect Reason &amp; Root Cause</th>
@@ -1605,9 +1621,27 @@ export function QCManagementView() {
                       </td>
                     </tr>
                   ) : (
-                    filteredReworks.map((r, idx) => (
+                    filteredReworks.map((r, idx) => {
+                      const raisedAt = r.created_at || r.issue_date;
+                      const doneAt = r.floor_fixed_at || (r.verification_status === 'OK' ? r.updated_at : null);
+                      const reworkDuration = formatDurationBetween(raisedAt, doneAt);
+                      return (
                       <tr key={idx} className={`transition ${r.floor_status === 'sent_to_qc' ? 'bg-indigo-50/40 hover:bg-indigo-50/70' : 'hover:bg-slate-50/70'}`}>
-                        <td className="p-3 whitespace-nowrap">{r.issue_date}</td>
+                        <td className="p-3 whitespace-nowrap">
+                          <div className="font-semibold text-slate-900">{formatDisplayDateTime(raisedAt)}</div>
+                          {doneAt ? (
+                            <div className="text-[10px] text-emerald-700 font-semibold mt-0.5">
+                              Done: {formatDisplayDateTime(doneAt)}
+                            </div>
+                          ) : (
+                            <div className="text-[10px] text-amber-600 font-semibold mt-0.5">Rework Pending</div>
+                          )}
+                          {reworkDuration && (
+                            <span className="inline-block mt-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                              ⏱ Took {reworkDuration}
+                            </span>
+                          )}
+                        </td>
                         <td className="p-3">
                           <div className="font-bold text-slate-900">{r.item_name}</div>
                           {r.job_card_no && (
@@ -1679,7 +1713,8 @@ export function QCManagementView() {
                           </div>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
