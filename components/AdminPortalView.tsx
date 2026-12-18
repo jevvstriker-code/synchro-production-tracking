@@ -261,8 +261,9 @@ export function AdminPortalView() {
     const isQC = user.role === 'qc_inspector';
     const isViewer = user.role === 'dashboard_viewer';
     const isSup = user.role === 'supervisor';
+    const isQrSup = user.role === 'qr_supervisor';
     setFormPermissions({
-      view_dashboard: !isViewer ? true : true,
+      view_dashboard: !isQrSup,
       view_job_cards: !isViewer,
       view_assembly_lines: !isViewer,
       view_audit_trail: isAdminOrDev,
@@ -274,7 +275,7 @@ export function AdminPortalView() {
       view_qc_shop_floor: isAdminOrDev || isQC,
       view_qc_registers: isAdminOrDev || isQC || isSup || isViewer,
       view_qc_reports: isAdminOrDev || isQC || isViewer,
-      can_log_rework: isAdminOrDev || isQC || isSup,
+      can_log_rework: isAdminOrDev || isQC || isSup || isQrSup,
       requires_admin_approval: false,
       can_create_job_cards: isSup || isAdminOrDev || user.role === 'ppc',
       can_update_stages: !isViewer,
@@ -290,9 +291,10 @@ export function AdminPortalView() {
     const isQC = newRole === 'qc_inspector';
     const isViewer = newRole === 'dashboard_viewer';
     const isSup = newRole === 'supervisor';
+    const isQrSup = newRole === 'qr_supervisor';
     setFormPermissions((prev) => ({
       ...prev,
-      view_dashboard: true,
+      view_dashboard: !isQrSup,
       view_job_cards: !isViewer && newRole !== 'fitter',
       view_assembly_lines: !isViewer,
       view_rework: true,
@@ -304,7 +306,7 @@ export function AdminPortalView() {
       view_qc_shop_floor: isAdminOrDev || isQC,
       view_qc_registers: isAdminOrDev || isQC || isSup || isViewer,
       view_qc_reports: isAdminOrDev || isQC || isViewer,
-      can_log_rework: isAdminOrDev || isQC || isSup,
+      can_log_rework: isAdminOrDev || isQC || isSup || isQrSup,
       can_create_job_cards: isSup || isAdminOrDev || newRole === 'ppc',
       can_update_stages: !isViewer,
       requires_admin_approval: false,
@@ -1672,6 +1674,7 @@ export function AdminPortalView() {
                     <option value="qc_inspector">QC Inspector</option>
                     <option value="dashboard_viewer">Operations / QC Viewer</option>
                     <option value="supervisor">Production Supervisor</option>
+                    <option value="qr_supervisor">QR Supervisor (QR, Stage &amp; Rework Only)</option>
                     <option value="fitter">Fitter / Operator</option>
                     <option value="ppc">PPC In-Charge</option>
                   </select>

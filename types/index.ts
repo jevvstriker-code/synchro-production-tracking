@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'supervisor' | 'fitter' | 'ppc' | 'qc_inspector' | 'dashboard_viewer' | 'developer';
+export type UserRole = 'admin' | 'supervisor' | 'fitter' | 'ppc' | 'qc_inspector' | 'dashboard_viewer' | 'qr_supervisor' | 'developer';
 
 export type PortalMode = 'production' | 'qc';
 
@@ -148,8 +148,8 @@ export interface ProductionStageDef {
 }
 
 export const PRODUCTION_STAGES: ProductionStageDef[] = [
-  { name: "Material Issue", description: "Raw material & component verification from inventory", standardDurationHrs: 2 },
   { name: "Fabrication Assembly", description: "Enclosure sheet metal fabrication, alignment & welding", standardDurationHrs: 4 },
+  { name: "Material Issue", description: "Raw material & component verification from inventory", standardDurationHrs: 2 },
   { name: "Switch Gear Mounting", description: "Circuit breakers, contactors & relays placement", standardDurationHrs: 3 },
   { name: "Busbar Assembly", description: "Copper/aluminum busbar cutting, bending, sleeving & torquing", standardDurationHrs: 4 },
   { name: "Wiring", description: "Control, power & auxiliary harness wiring and ferrule marking", standardDurationHrs: 5 },

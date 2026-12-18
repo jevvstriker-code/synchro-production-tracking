@@ -138,6 +138,7 @@ export default function HomePage() {
       delays: number;
       efficiency: number;
     }[];
+    stageLogs?: StageLog[];
   } | null>(null);
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -319,6 +320,10 @@ export default function HomePage() {
       }
       if (activeTab === 'qr-generator') {
         setActiveTab('assembly-lines');
+      }
+    } else if (currentUser?.role === 'qr_supervisor') {
+      if (activeTab !== 'mobile-home' && !canView(activeTab)) {
+        setActiveTab('qr-generator');
       }
     }
   }, [currentUser, activeTab, canView]);
@@ -1301,12 +1306,17 @@ export default function HomePage() {
                 }}
                 onSelectDelayReason={async (reason) => {
                   try {
-                    const { data } = await supabase
-                      .from('stage_logs')
-                      .select('job_card_id, stage_name, delay_reason, delay_notes, start_date, operator_name')
-                      .eq('delay_reason', reason);
+                    const sourceStages = analyticsData?.stageLogs;
+                    const rows = sourceStages
+                      ? sourceStages.filter((s) => s.delay_reason === reason)
+                      : (
+                          await supabase
+                            .from('stage_logs')
+                            .select('job_card_id, stage_name, delay_reason, delay_notes, start_date, operator_name')
+                            .eq('delay_reason', reason)
+                        ).data || [];
                     const jcMap = new Map(jobCards.map((j) => [j.id, j]));
-                    const items = (data || []).map((row: any) => {
+                    const items = rows.map((row: any) => {
                       const jc = jcMap.get(row.job_card_id);
                       return {
                         jobCardNo: jc?.job_card_no || row.job_card_id,
@@ -1341,15 +1351,28 @@ export default function HomePage() {
                       );
                     }
                     const stageName = stageIdx >= 0 ? PRODUCTION_STAGES[stageIdx].name : cleanLabel;
-                    const query = supabase
-                      .from('stage_logs')
-                      .select('job_card_id, stage_index, stage_name, status, operator_name, end_date, duration_hours')
-                      .eq('status', 'completed');
-                    const { data } = stageIdx >= 0
-                      ? await query.eq('stage_index', stageIdx)
-                      : await query.eq('stage_name', stageName);
+                    const sourceStages = analyticsData?.stageLogs;
+                    const rows = sourceStages
+                      ? sourceStages.filter(
+                          (s) =>
+                            s.status === 'completed' &&
+                            (stageIdx >= 0 ? s.stage_index === stageIdx : s.stage_name === stageName)
+                        )
+                      : (
+                          await (stageIdx >= 0
+                            ? supabase
+                                .from('stage_logs')
+                                .select('job_card_id, stage_index, stage_name, status, operator_name, end_date, duration_hours')
+                                .eq('status', 'completed')
+                                .eq('stage_index', stageIdx)
+                            : supabase
+                                .from('stage_logs')
+                                .select('job_card_id, stage_index, stage_name, status, operator_name, end_date, duration_hours')
+                                .eq('status', 'completed')
+                                .eq('stage_name', stageName))
+                        ).data || [];
                     const jcMap = new Map(jobCards.map((j) => [j.id, j]));
-                    const items = (data || []).map((row: any) => {
+                    const items = rows.map((row: any) => {
                       const jc = jcMap.get(row.job_card_id);
                       return {
                         jobCardNo: jc?.job_card_no || row.job_card_id,

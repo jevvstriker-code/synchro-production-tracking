@@ -291,11 +291,15 @@ export function useAuthController() {
         return moduleId === 'dashboard' || moduleId === 'master-dashboard' || moduleId === 'qc-dashboard';
       }
 
-      // 3. Enforce role-hardened restrictions first for fitters
+      // 3. Enforce role-hardened restrictions first for fitters & QR Supervisors
       if (currentUser.role === 'fitter') {
         if (moduleId.startsWith('qc-') || moduleId === 'qc-management' || moduleId === 'admin-portal' || moduleId === 'reports' || moduleId === 'audit-trail' || moduleId === 'qr-generator') {
           return false;
         }
+      }
+      if (currentUser.role === 'qr_supervisor') {
+        const allowedForQrSup = new Set(['qr-generator', 'assembly-lines', 'rework-register', 'mobile-home']);
+        return allowedForQrSup.has(moduleId);
       }
 
       // 4. Check granular permissions configured by Admin (with explicit module key mapping)

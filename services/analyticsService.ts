@@ -34,6 +34,7 @@ export const analyticsService = {
       delays: number;
       efficiency: number;
     }[];
+    stageLogs: StageLog[];
   }> {
     // 1. Fetch Job Cards
     let jcQuery = supabase.from('job_cards').select('*');
@@ -158,6 +159,7 @@ export const analyticsService = {
       delayCauses,
       stageVelocity,
       lineBreakdown,
+      stageLogs: stages,
     };
   },
 

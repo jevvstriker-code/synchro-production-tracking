@@ -189,15 +189,8 @@ export function FastStageWizardModal({
       setStatusMessage({ text: 'Your account does not have permission to update production stages.', type: 'error' });
       return;
     }
-    if (!isPreviousStageCompleted) {
-      setStatusMessage({
-        text: `⚠️ Sequential Stage Rule: Stage ${activeStepIndex} (${prevStage?.stage_name}) must be completed before starting this stage.`,
-        type: 'error',
-      });
-      return;
-    }
     if (!operatorName.trim()) {
-      setStatusMessage({ text: 'Please enter operator name before starting stage.', type: 'error' });
+      setStatusMessage({ text: 'Please enter person / operator name before starting stage.', type: 'error' });
       return;
     }
     setIsSubmitting(true);
@@ -242,15 +235,8 @@ export function FastStageWizardModal({
       setStatusMessage({ text: 'Your account does not have permission to update production stages.', type: 'error' });
       return;
     }
-    if (!isPreviousStageCompleted) {
-      setStatusMessage({
-        text: `⚠️ Sequential Stage Rule: Stage ${activeStepIndex} (${prevStage?.stage_name}) must be completed before finishing this stage.`,
-        type: 'error',
-      });
-      return;
-    }
     if (!operatorName.trim()) {
-      setStatusMessage({ text: 'Operator name is mandatory before completing stage.', type: 'error' });
+      setStatusMessage({ text: 'Person / operator name is mandatory before completing stage.', type: 'error' });
       return;
     }
 
@@ -734,12 +720,12 @@ export function FastStageWizardModal({
             </button>
           </div>
 
-          {/* Sequential Stage Enforcement Warning */}
+          {/* Parallel Work Mode Notice */}
           {!isPreviousStageCompleted && (
-            <div className="bg-rose-50 border border-rose-300 text-rose-800 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center space-x-2 animate-in fade-in">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <div className="bg-blue-50 border border-blue-200 text-blue-800 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center space-x-2 animate-in fade-in">
+              <AlertTriangle className="w-4 h-4 text-blue-600 shrink-0" />
               <span>
-                Sequential Rule: Stage {activeStepIndex} ({prevStage?.stage_name}) must be completed first before working on this stage.
+                Parallel Work Mode: Stage {activeStepIndex} ({prevStage?.stage_name}) is still open. Enter the responsible person&apos;s name above to record this stage in the final report.
               </span>
             </div>
           )}
@@ -758,7 +744,7 @@ export function FastStageWizardModal({
             ) : currentStage.status === 'pending' ? (
               <button
                 type="button"
-                disabled={isSubmitting || !isPreviousStageCompleted}
+                disabled={isSubmitting}
                 onClick={handleStartStage}
                 className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold shadow-md hover:shadow-lg transition flex items-center justify-center space-x-2"
               >
@@ -793,7 +779,7 @@ export function FastStageWizardModal({
 
                 <button
                   type="button"
-                  disabled={isSubmitting || !isPreviousStageCompleted}
+                  disabled={isSubmitting}
                   onClick={handleCompleteAndNext}
                   className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-bold shadow-md hover:shadow-lg transition flex items-center justify-center space-x-2"
                 >
