@@ -36,7 +36,7 @@ export interface QCItemForm extends QCRecord {
 interface QCItemWizardModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (item: QCItemForm) => void;
+  onSave: (item: QCItemForm) => Promise<void> | void;
   initialItem?: QCItemForm | null;
   preselectedJobCard?: JobCard | null;
   productionJobCards?: JobCard[];
@@ -91,6 +91,8 @@ export function QCItemWizardModal({
   const [verifStatus, setVerifStatus] = useState<VerificationStatus>('Pending');
 
   const [validationError, setValidationError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const wasOpenRef = React.useRef(false);
 
   // Filter production job cards by panel name, job card number, client, or assembly line
   const filteredJobCards = useMemo(() => {
@@ -128,7 +130,16 @@ export function QCItemWizardModal({
     }
   };
 
+  // Initialize form ONLY when modal transitions from closed -> open (prevents background polling resets)
   useEffect(() => {
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      setIsSubmitting(false);
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
     if (isOpen) {
       setPanelSearchQuery('');
       setActiveSectionCode('A');
@@ -365,7 +376,8 @@ export function QCItemWizardModal({
     setCurrentStep((prev) => Math.max(1, prev - 1));
   };
 
-  const handleFinalSave = () => {
+  const handleFinalSave = async () => {
+    if (isSubmitting) return;
     if (status !== 'Accepted' && !defectReason.trim()) {
       setValidationError('Defect reason is mandatory for Rework or Rejection.');
       return;
@@ -379,7 +391,7 @@ export function QCItemWizardModal({
       category: category.trim(),
       in_out: inOut,
       serial_no: serialNo.trim(),
-      job_card_no: selectedJobCardNo || serialNo.trim(),
+      job_card_no: (selectedJobCardNo || serialNo).trim(),
       team_vendor: teamVendor.trim(),
       client: client.trim(),
       qty: Math.max(1, Number(qty) || 1),
@@ -402,12 +414,20 @@ export function QCItemWizardModal({
         action_taken: actionTaken.trim(),
         corrective_action: correctiveAction.trim(),
         verification_status: verifStatus,
-        job_card_no: selectedJobCardNo || serialNo.trim(),
+        job_card_no: (selectedJobCardNo || serialNo).trim(),
       };
     }
 
-    onSave(payload);
-    onClose();
+    setIsSubmitting(true);
+    setValidationError('');
+    try {
+      await onSave(payload);
+      onClose();
+    } catch (err: any) {
+      setValidationError(err?.message || 'Failed to sync QC inspection with server. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const activeSectionDef = F_QC_04_SECTIONS.find((s) => s.code === activeSectionCode)!;
@@ -1189,10 +1209,17 @@ export function QCItemWizardModal({
             <button
               type="button"
               onClick={handleFinalSave}
-              className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow flex items-center space-x-1.5 transition"
+              disabled={isSubmitting}
+              className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold shadow flex items-center space-x-1.5 transition"
             >
               <Check className="w-4 h-4" />
-              <span>{initialItem?.log_id ? 'Update After Correction' : 'Save QC Inspection'}</span>
+              <span>
+                {isSubmitting
+                  ? 'Saving to Server...'
+                  : initialItem?.log_id
+                  ? 'Update After Correction'
+                  : 'Save QC Inspection'}
+              </span>
             </button>
           )}
         </div>

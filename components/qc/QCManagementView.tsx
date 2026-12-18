@@ -214,7 +214,7 @@ export function QCManagementView() {
         await loadData();
       } catch (err: any) {
         console.error('Failed to update QC record after correction', err);
-        alert('Error updating QC record: ' + err.message);
+        throw err;
       }
       return;
     }
@@ -294,7 +294,7 @@ export function QCManagementView() {
         setTimeout(() => setSaveStatusMsg(null), 4000);
       } catch (err: any) {
         console.error('Error saving direct QC Ready inspection:', err);
-        alert('Error saving QC inspection: ' + err.message);
+        throw err;
       } finally {
         setIsSavingLog(false);
       }
@@ -482,9 +482,11 @@ export function QCManagementView() {
   const qcReadyPanels = productionJobCards.filter((jc) => {
     if (jc.current_stage_idx < 7) return false;
     if (jc.status === 'dispatched') return false;
+    const targetNo = (jc.job_card_no || '').trim().toUpperCase();
     const alreadyAcceptedFinal = allTimeQCRecords.some(
       (q) =>
-        (q.job_card_no === jc.job_card_no || q.serial_no === jc.job_card_no) &&
+        ((q.job_card_no || '').trim().toUpperCase() === targetNo ||
+          (q.serial_no || '').trim().toUpperCase() === targetNo) &&
         q.stage === 'Final QC' &&
         q.status === 'Accepted'
     );
