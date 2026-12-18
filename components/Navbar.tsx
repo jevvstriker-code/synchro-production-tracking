@@ -86,10 +86,10 @@ export function Navbar({
     >
       <div className="w-full max-w-full px-3 sm:px-5 lg:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Official Synchro Brand Emblem */}
-        <div className="flex items-center space-x-2.5 shrink-0">
+        <div className="flex items-center space-x-2.5 min-w-0">
           <div
             onClick={() => setActiveTab('dashboard')}
-            className="flex items-center space-x-2 sm:space-x-2.5 cursor-pointer group"
+            className="flex items-center space-x-2 sm:space-x-2.5 cursor-pointer group min-w-0"
           >
             <div className="relative w-8 h-8 sm:w-10 sm:h-10 bg-white rounded-xl p-1 shadow-sm border border-blue-200 flex items-center justify-center shrink-0 group-hover:scale-105 transition">
               <Image
@@ -102,14 +102,14 @@ export function Navbar({
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center space-x-1.5">
-                <span className="font-extrabold text-sm sm:text-base tracking-tight text-white font-sans">
+                <span className="font-extrabold text-sm sm:text-base tracking-tight text-white font-sans truncate">
                   <span className="sm:hidden">Synchro</span>
                   <span className="hidden sm:inline">Synchro Electricals Pvt. Ltd.</span>
                 </span>
               </div>
-              <p className="text-[10px] sm:text-xs text-blue-100 font-medium hidden sm:block">
+              <p className="text-[10px] sm:text-xs text-blue-100 font-medium hidden md:block truncate">
                 Industrial Production, FG Line &amp; Live QR Tracking
               </p>
             </div>
@@ -188,40 +188,6 @@ export function Navbar({
           )}
         </div>
 
-        {/* Desktop Navigation Tabs */}
-        {portalMode === 'production' && (
-          <nav className="hidden 2xl:flex items-center space-x-1 shrink-0">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setActiveTab(item.id)}
-                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center space-x-1.5 ${
-                    isActive
-                      ? 'bg-white/20 text-white shadow-xs'
-                      : 'text-blue-100 hover:text-white hover:bg-white/10'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{item.label}</span>
-                  {item.alertBadge !== undefined && item.alertBadge > 0 && (
-                    <span className="bg-rose-500 text-white text-[9px] font-extrabold px-1.5 rounded-full animate-pulse">
-                      {item.alertBadge}
-                    </span>
-                  )}
-                  {item.badge !== undefined && item.badge > 0 && (
-                    <span className="bg-emerald-500 text-white text-[9px] font-bold px-1.5 rounded-full">
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        )}
-
         {/* Right: Master Theme Toggle, Backup, Scan QR, Profile */}
         <div className="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
           {/* Master Light / Dark Theme Button (Always visible on Phone & Desktop!) */}
@@ -293,9 +259,9 @@ export function Navbar({
         </div>
       </div>
 
-      {/* Tablet/Medium Horizontal Nav Strip */}
+      {/* Production Horizontal Nav Strip (Always fits cleanly without clipping Logout or Admin Portal) */}
       {portalMode === 'production' && (
-        <div className={`flex 2xl:hidden overflow-x-auto px-3 py-1.5 border-t space-x-1.5 scrollbar-none ${
+        <div className={`flex overflow-x-auto md:flex-wrap scrollbar-none items-center gap-1 px-3 sm:px-5 lg:px-6 py-1.5 border-t ${
           isDark ? 'bg-slate-900/70 border-white/10' : 'bg-[#1e40af] border-blue-500/30'
         }`}>
           {navItems.map((item) => {
@@ -305,13 +271,13 @@ export function Navbar({
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center space-x-1.5 ${
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center space-x-1.5 ${
                   isActive
                     ? 'bg-white/20 text-white shadow-xs'
-                    : 'text-blue-200 hover:text-white hover:bg-white/10'
+                    : 'text-blue-100 hover:text-white hover:bg-white/10'
                 }`}
               >
-                <Icon className="w-3 h-3" />
+                <Icon className="w-3.5 h-3.5" />
                 <span>{item.label}</span>
                 {item.alertBadge !== undefined && item.alertBadge > 0 && (
                   <span className="bg-rose-500 text-white text-[9px] font-extrabold px-1.5 rounded-full animate-pulse">
