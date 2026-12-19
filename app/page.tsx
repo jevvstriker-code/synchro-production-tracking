@@ -728,24 +728,39 @@ export default function HomePage() {
     }
   };
 
-  // Filter panels for dashboard table
-  const filteredPanels = jobCards.filter((jc) => {
-    // Period date filter
-    if (isProdCustomDate && prodStartDate && prodEndDate) {
-      if (jc.date < prodStartDate || jc.date > prodEndDate) return false;
-    } else if (isProdCustomDate && prodStartDate) {
-      if (jc.date < prodStartDate) return false;
-    } else if (isProdCustomDate && prodEndDate) {
-      if (jc.date > prodEndDate) return false;
-    } else if (prodPeriod === 'today') {
-      const today = formatLocalDate();
-      if (jc.date !== today) return false;
-    } else if (prodPeriod === '7d' || prodPeriod === '30d' || prodPeriod === '90d') {
-      const days = prodPeriod === '7d' ? 7 : prodPeriod === '30d' ? 30 : 90;
-      const cutoff = formatLocalDateDaysAgo(days);
-      if (jc.date < cutoff) return false;
+  const matchesProdPeriod = (raw?: string | null): boolean => {
+    if (!isProdCustomDate && prodPeriod === 'all') return true;
+    const d = (raw || '').slice(0, 10);
+    if (!d) return false;
+    if (isProdCustomDate) {
+      if (prodStartDate && d < prodStartDate) return false;
+      if (prodEndDate && d > prodEndDate) return false;
+      return true;
     }
+    if (prodPeriod === 'today') {
+      return d === formatLocalDate();
+    }
+    if (prodPeriod === '7d' || prodPeriod === '30d' || prodPeriod === '90d') {
+      const days = prodPeriod === '7d' ? 7 : prodPeriod === '30d' ? 30 : 90;
+      return d >= formatLocalDateDaysAgo(days);
+    }
+    return true;
+  };
 
+  const periodJobCards = jobCards.filter(
+    (jc) =>
+      matchesProdPeriod(jc.date) ||
+      matchesProdPeriod(jc.production_start_date) ||
+      matchesProdPeriod(jc.production_end_date)
+  );
+  const periodActiveFloor = periodJobCards.filter((jc) => jc.status !== 'completed' && jc.status !== 'dispatched');
+  const periodFG = periodJobCards.filter((jc) => jc.status === 'completed');
+  const periodDispatched = periodJobCards.filter((jc) => jc.status === 'dispatched');
+  const periodReworkLogs = reworkLogs.filter((rw) => matchesProdPeriod(rw.created_at));
+  const periodAuditLogs = auditLogs.filter((log) => matchesProdPeriod(log.timestamp));
+
+  // Filter panels for dashboard table
+  const filteredPanels = periodJobCards.filter((jc) => {
     const q = searchFilter.toLowerCase();
     return (
       jc.job_card_no.toLowerCase().includes(q) ||
@@ -1079,6 +1094,67 @@ export default function HomePage() {
           );
         })()}
 
+        {/* ================= GLOBAL PRODUCTION PERIOD BAR (ALL PRODUCTION TABS) ================= */}
+        {activeTab !== 'mobile-home' && activeTab !== 'master-dashboard' && activeTab !== 'admin-portal' && (
+          <div className="bg-white rounded-2xl p-3 sm:p-4 shadow-sm border border-slate-200/90 flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-5 print:hidden">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="p-1.5 bg-blue-50 text-blue-700 rounded-lg flex items-center space-x-1.5">
+                <Calendar className="w-4 h-4" />
+                <span className="text-xs font-bold uppercase tracking-wider">Production Period:</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                {[
+                  { id: 'all', label: 'All Time' },
+                  { id: 'today', label: 'Today' },
+                  { id: '7d', label: 'Last 7 Days' },
+                  { id: '30d', label: 'Last 30 Days' },
+                  { id: '90d', label: 'Last 90 Days' },
+                  { id: 'custom', label: 'Specific Dates' },
+                ].map((btn) => (
+                  <button
+                    key={btn.id}
+                    onClick={() => {
+                      if (btn.id === 'custom') {
+                        setIsProdCustomDate(true);
+                        setProdPeriod('custom');
+                      } else {
+                        setIsProdCustomDate(false);
+                        setProdPeriod(btn.id);
+                      }
+                    }}
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition ${
+                      (btn.id === 'custom' && isProdCustomDate) || (!isProdCustomDate && prodPeriod === btn.id)
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {btn.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {isProdCustomDate && (
+              <div className="flex items-center space-x-2 text-xs bg-slate-50 border border-slate-200 rounded-xl p-1.5">
+                <span className="text-[11px] font-semibold text-slate-600 uppercase">From:</span>
+                <input
+                  type="date"
+                  value={prodStartDate}
+                  onChange={(e) => setProdStartDate(e.target.value)}
+                  className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-slate-800 focus:outline-none focus:border-blue-500 text-xs"
+                />
+                <span className="text-slate-500 font-bold">to</span>
+                <input
+                  type="date"
+                  value={prodEndDate}
+                  onChange={(e) => setProdEndDate(e.target.value)}
+                  className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-slate-800 focus:outline-none focus:border-blue-500 text-xs"
+                />
+              </div>
+            )}
+          </div>
+        )}
+
         {/* ================= TAB 0.5: MASTER BUSBAR COMMAND DISPLAY ================= */}
         {activeTab === 'master-dashboard' && (
           <MasterDashboardView
@@ -1095,65 +1171,6 @@ export default function HomePage() {
         {/* ================= TAB 1: DASHBOARD ================= */}
         {activeTab === 'dashboard' && (
           <section className="space-y-4 sm:space-y-6">
-            {/* Dashboard Period Filter */}
-            <div className="bg-white rounded-2xl p-3 sm:p-4 shadow-sm border border-slate-200/90 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="p-1.5 bg-blue-50 text-blue-700 rounded-lg flex items-center space-x-1.5">
-                  <Calendar className="w-4 h-4" />
-                  <span className="text-xs font-bold uppercase tracking-wider">Production Period:</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1">
-                  {[
-                    { id: 'all', label: 'All Time' },
-                    { id: 'today', label: 'Today' },
-                    { id: '7d', label: 'Last 7 Days' },
-                    { id: '30d', label: 'Last 30 Days' },
-                    { id: '90d', label: 'Last 90 Days' },
-                    { id: 'custom', label: 'Specific Dates' },
-                  ].map((btn) => (
-                    <button
-                      key={btn.id}
-                      onClick={() => {
-                        if (btn.id === 'custom') {
-                          setIsProdCustomDate(true);
-                          setProdPeriod('custom');
-                        } else {
-                          setIsProdCustomDate(false);
-                          setProdPeriod(btn.id);
-                        }
-                      }}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition ${
-                        (btn.id === 'custom' && isProdCustomDate) || (!isProdCustomDate && prodPeriod === btn.id)
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                      }`}
-                    >
-                      {btn.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {isProdCustomDate && (
-                <div className="flex items-center space-x-2 text-xs bg-slate-50 border border-slate-200 rounded-xl p-1.5">
-                  <span className="text-[11px] font-semibold text-slate-600 uppercase">From:</span>
-                  <input
-                    type="date"
-                    value={prodStartDate}
-                    onChange={(e) => setProdStartDate(e.target.value)}
-                    className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-slate-800 focus:outline-none focus:border-blue-500 text-xs"
-                  />
-                  <span className="text-slate-500 font-bold">to</span>
-                  <input
-                    type="date"
-                    value={prodEndDate}
-                    onChange={(e) => setProdEndDate(e.target.value)}
-                    className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-slate-800 focus:outline-none focus:border-blue-500 text-xs"
-                  />
-                </div>
-              )}
-            </div>
-
             {/* Delay Bottleneck Banner */}
             {analyticsData && analyticsData.delayedCount > 0 && (
               <div className="bg-amber-50 border-l-4 border-amber-500 p-4 rounded-2xl shadow-xs border border-amber-200 flex items-center justify-between">
@@ -2004,14 +2021,14 @@ export default function HomePage() {
               {(() => {
                 const q = assemblyLineSearch.trim().toLowerCase();
                 const list = q
-                  ? activeFloorPanels.filter(
+                  ? periodActiveFloor.filter(
                       (j) =>
                         j.job_card_no?.toLowerCase().includes(q) ||
                         j.product_name?.toLowerCase().includes(q) ||
                         (j.customer_code || '').toLowerCase().includes(q) ||
                         (j.assemblyLine || j.assembly_line || '').toLowerCase().includes(q)
                     )
-                  : activeFloorPanels.filter((j) => (j.assemblyLine || j.assembly_line) === selectedAssemblyLine);
+                  : periodActiveFloor.filter((j) => (j.assemblyLine || j.assembly_line) === selectedAssemblyLine);
 
                 if (list.length === 0) {
                   return (
@@ -2100,7 +2117,7 @@ export default function HomePage() {
 
         {/* ================= TAB 3B: FG LINE (READY FOR DISPATCH) ================= */}
         {activeTab === 'fg-line' && (() => {
-          const filteredFG = fgPanels.filter((jc) => {
+          const filteredFG = periodFG.filter((jc) => {
             const q = fgSearch.trim().toLowerCase();
             if (!q) return true;
             return (
@@ -2251,7 +2268,7 @@ export default function HomePage() {
 
         {/* ================= TAB 3C: DISPATCHED PANELS REGISTRY ================= */}
         {activeTab === 'dispatched-panels' && (() => {
-          const filteredDispatched = dispatchedPanels.filter((jc) => {
+          const filteredDispatched = periodDispatched.filter((jc) => {
             const q = dispatchedSearch.trim().toLowerCase();
             if (!q) return true;
             return (
@@ -2426,7 +2443,7 @@ export default function HomePage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {auditLogs.map((log) => (
+                  {periodAuditLogs.map((log) => (
                     <tr key={log.id} className="hover:bg-slate-50 transition">
                       <td className="py-2.5 px-3 font-mono text-slate-500 whitespace-nowrap">{formatDisplayDateTime(log.timestamp)}</td>
                       <td className="py-2.5 px-3 font-mono font-bold text-blue-600">{log.job_card_no}</td>
@@ -2579,7 +2596,7 @@ export default function HomePage() {
                       <td colSpan={6} className="text-center py-6 text-slate-400">No rework cases logged.</td>
                     </tr>
                   ) : (
-                    reworkLogs.map((log) => (
+                    periodReworkLogs.map((log) => (
                       <tr key={log.id} className="hover:bg-slate-50 transition">
                         <td className="py-2.5 px-3 font-mono font-bold text-blue-600">{log.job_card_no}</td>
                         <td className="py-2.5 px-3 font-semibold text-slate-900">{log.product_name}</td>
@@ -2599,7 +2616,7 @@ export default function HomePage() {
 
         {/* ================= TAB 6: REPORTS & EXPORTS ================= */}
         {activeTab === 'reports' && (() => {
-          const reportFilteredPanels = jobCards.filter((jc) => {
+          const reportFilteredPanels = periodJobCards.filter((jc) => {
             const lineMatch = reportsFilterLine === 'all' || (jc.assemblyLine || jc.assembly_line) === reportsFilterLine;
             const statusMatch = reportsFilterStatus === 'all' || jc.status === reportsFilterStatus;
             const searchMatch =

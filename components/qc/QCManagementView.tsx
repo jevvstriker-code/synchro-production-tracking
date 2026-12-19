@@ -695,9 +695,8 @@ export function QCManagementView() {
           )}
         </div>
 
-        {/* Global Date Filter Controls */}
-        {activeTab === 'dashboard' && (
-          <div className="flex flex-wrap items-center gap-1 bg-white p-1 rounded-2xl border border-slate-200 text-xs shadow-2xs">
+        {/* Global Date Filter Controls (Visible across all QC Tabs) */}
+        <div className="flex flex-wrap items-center gap-1 bg-white p-1 rounded-2xl border border-slate-200 text-xs shadow-2xs">
             <button
               onClick={() => {
                 setIsCustomDate(false);
@@ -763,11 +762,10 @@ export function QCManagementView() {
               <span>Specific Dates</span>
             </button>
           </div>
-        )}
       </div>
 
-      {/* Custom Date Range Bar */}
-      {activeTab === 'dashboard' && isCustomDate && (
+      {/* Custom Date Range Bar (Visible across all QC Tabs) */}
+      {isCustomDate && (
         <div className="bg-white border border-slate-200 p-3 rounded-2xl flex flex-wrap items-center gap-3 text-xs shadow-xs animate-in fade-in">
           <span className="font-bold text-slate-700 flex items-center space-x-1.5">
             <Filter className="w-4 h-4 text-blue-600" />
