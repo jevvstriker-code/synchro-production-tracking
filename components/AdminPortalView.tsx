@@ -9,6 +9,7 @@ import { stageLogService } from '@/services/stageLogService';
 import { AppUser, UserRole, AuditTrail, JobCard, StageLog, AssemblyLine, PRODUCTION_STAGES, ApprovalRequest, UserPermissions } from '@/types';
 import { assemblyLineService } from '@/services/assemblyLineService';
 import { approvalService } from '@/services/approvalService';
+import { formatLocalDate, formatDisplayDateTime } from '@/lib/timeUtils';
 import { AddAssemblyLineModal } from '@/components/AddAssemblyLineModal';
 import { ImportExportModal } from '@/components/ImportExportModal';
 import {
@@ -146,9 +147,9 @@ export function AdminPortalView() {
 
   const handleOpenStageOverride = (st: StageLog) => {
     setEditingStage(st);
-    setOverrideStartDate(st.start_date || new Date().toISOString().substring(0, 10));
+    setOverrideStartDate(st.start_date || formatLocalDate());
     setOverrideStartTime(st.start_time ? st.start_time.substring(0, 5) : '09:00');
-    setOverrideEndDate(st.end_date || new Date().toISOString().substring(0, 10));
+    setOverrideEndDate(st.end_date || formatLocalDate());
     setOverrideEndTime(st.end_time ? st.end_time.substring(0, 5) : '15:00');
     setOverrideHours(st.duration_hours ? String(st.duration_hours) : '2.0');
     setOverrideReason(st.admin_override_reason || '');
@@ -913,7 +914,7 @@ export function AdminPortalView() {
                           {req.status}
                         </span>
                         <span className="text-[11px] text-slate-500">
-                          {req.created_at ? new Date(req.created_at).toLocaleString() : ''}
+                          {req.created_at ? formatDisplayDateTime(req.created_at) : ''}
                         </span>
                       </div>
                     </div>

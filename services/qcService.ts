@@ -1,4 +1,5 @@
 import { supabaseQC } from '@/lib/supabase/client';
+import { formatLocalDate, formatLocalDateDaysAgo } from '@/lib/timeUtils';
 import { QCLog, QCRecord, ReworkRecord, WeeklyObjective, QCDashboardMetrics, QCStatus, DefectType, VerificationStatus } from '@/types/qc';
 
 function generateId(prefix: string = 'id'): string {
@@ -25,13 +26,13 @@ export const qcService = {
       query = query.lte('entry_date', endDate);
     } else if (period && period !== 'all') {
       const now = new Date();
-      const todayStr = now.toISOString().substring(0, 10);
+      const todayStr = formatLocalDate(now);
 
       if (period === 'daily' || period === 'today') {
         query = query.eq('entry_date', todayStr);
       } else {
         const days = period === 'weekly' || period === '7d' ? 7 : period === 'monthly' || period === '30d' ? 30 : period === 'quarterly' || period === '90d' ? 90 : 30;
-        const pastDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString().substring(0, 10);
+        const pastDate = formatLocalDateDaysAgo(days);
         query = query.gte('entry_date', pastDate);
       }
     }

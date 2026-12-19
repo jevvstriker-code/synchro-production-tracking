@@ -8,7 +8,7 @@ import { reworkService } from '@/services/reworkService';
 import { approvalService } from '@/services/approvalService';
 import { auditService } from '@/services/auditService';
 import { supabase } from '@/lib/supabase/client';
-import { formatDisplayDate } from '@/lib/timeUtils';
+import { formatDisplayDate, formatDisplayDateTime } from '@/lib/timeUtils';
 import { useAuth } from '@/components/AuthContext';
 import { X, Printer, ShieldCheck, FileText, Pencil, Send, CheckCircle2 } from 'lucide-react';
 
@@ -452,7 +452,7 @@ export function PrintablePanelReportModal({
                   SPECIFIC ID: <strong className="text-slate-900 font-black">#{specificIdentNo}</strong>
                 </div>
                 <p className="text-[10px] text-slate-500 mt-0.5 font-medium">
-                  Date: {new Date().toLocaleDateString('en-GB')} {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  Date: {formatDisplayDateTime(new Date().toISOString())} IST
                 </p>
                 <p className="text-[11px] font-black mt-0.5 uppercase tracking-wide text-blue-700">
                   STATUS: {jobCard.status.replace('_', ' ')}

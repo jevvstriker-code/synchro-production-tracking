@@ -28,7 +28,7 @@ import {
 import { JobCard, AssemblyLine, PRODUCTION_STAGES, ReworkRecord, QCDashboardMetrics, QCRecord } from '@/types';
 import { qcService } from '@/services/qcService';
 import { supabase } from '@/lib/supabase/client';
-import { formatDisplayDate } from '@/lib/timeUtils';
+import { formatDisplayDate, formatISTTime } from '@/lib/timeUtils';
 import { useTheme } from '@/components/ThemeContext';
 import { useAuth } from '@/components/AuthContext';
 
@@ -492,7 +492,7 @@ export function MasterDashboardView({
           {/* Digital Meter Clock */}
           <div className={`hidden sm:flex flex-col items-end px-3 py-1.5 rounded-lg ${meterReadout}`}>
             <span className="font-mono text-sm sm:text-base font-black tracking-widest text-emerald-500">
-              {now.toLocaleTimeString('en-IN', { hour12: false })}
+              {formatISTTime(now)}
             </span>
             <span className="text-[10px] font-mono font-bold text-slate-500">
               {formatDisplayDate(toISODate(now))}

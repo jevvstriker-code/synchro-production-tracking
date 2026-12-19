@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
 import { JobCard, PRODUCTION_STAGES } from '@/types';
 import { X, Printer, FileText, Layers, Tag, CheckSquare } from 'lucide-react';
+import { formatDisplayDateTime } from '@/lib/timeUtils';
 
 interface PrintableBatchReportModalProps {
   isOpen: boolean;
@@ -166,7 +167,7 @@ export function PrintableBatchReportModal({
                     BATCH REPORT
                   </span>
                   <p className="text-[10px] text-slate-500 mt-1">
-                    Generated: {new Date().toLocaleDateString('en-GB')} {new Date().toLocaleTimeString()}
+                    Generated: {formatDisplayDateTime(new Date().toISOString())} IST
                   </p>
                 </div>
               </div>

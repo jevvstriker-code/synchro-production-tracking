@@ -14,6 +14,7 @@ import {
 import { JobCard } from '@/types';
 import { F_QC_04_SECTIONS, createDefaultChecklistData } from '@/data/qcChecklistTemplate';
 import { PrintableQCChecklistModal } from '@/components/qc/PrintableQCChecklistModal';
+import { formatISTTimeShort } from '@/lib/timeUtils';
 import {
   X,
   ArrowRight,
@@ -44,8 +45,7 @@ interface QCItemWizardModalProps {
 }
 
 const getLiveTimeString = (): string => {
-  const now = new Date();
-  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  return formatISTTimeShort();
 };
 
 export function QCItemWizardModal({

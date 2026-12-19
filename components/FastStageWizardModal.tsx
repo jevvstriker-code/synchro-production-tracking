@@ -6,7 +6,7 @@ import { stageLogService } from '@/services/stageLogService';
 import { auditService } from '@/services/auditService';
 import { approvalService } from '@/services/approvalService';
 import { useAuth } from '@/components/AuthContext';
-import { formatLocalDate, computeStageElapsedSeconds, formatSecondsHMS, hasReached7PMCutoff } from '@/lib/timeUtils';
+import { formatLocalDate, formatISTTime, computeStageElapsedSeconds, formatSecondsHMS, hasReached7PMCutoff } from '@/lib/timeUtils';
 import {
   X,
   Play,
@@ -331,7 +331,7 @@ export function FastStageWizardModal({
             delayReason,
             delayNotes,
             endDate: formatLocalDate(),
-            endTime: new Date().toTimeString().substring(0, 8),
+            endTime: formatISTTime(),
             jobCardId: jobCard.id,
           },
         });

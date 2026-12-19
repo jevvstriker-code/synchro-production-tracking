@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase/client';
 import { StageLog, PRODUCTION_STAGES } from '@/types';
-import { formatLocalDate, computeStageElapsedSeconds, hasReached7PMCutoff } from '@/lib/timeUtils';
+import { formatLocalDate, formatISTTime, computeStageElapsedSeconds, hasReached7PMCutoff } from '@/lib/timeUtils';
 
 export const stageLogService = {
   async getStagesForJobCard(jobCardId: string): Promise<StageLog[]> {
@@ -41,7 +41,7 @@ export const stageLogService = {
 
     const now = new Date();
     const dateStr = formatLocalDate(now);
-    const timeStr = now.toTimeString().substring(0, 8);
+    const timeStr = formatISTTime(now);
     const startedAt = now.toISOString();
 
     const { data: updatedStage, error: stageErr } = await supabase
@@ -167,7 +167,7 @@ export const stageLogService = {
 
     const now = new Date();
     const dateStr = formatLocalDate(now);
-    const timeStr = now.toTimeString().substring(0, 8);
+    const timeStr = formatISTTime(now);
     const completedAt = now.toISOString();
 
     // Fetch existing stage to calculate active elapsed working time safely
@@ -290,11 +290,11 @@ export const stageLogService = {
       .update({
         start_date: overrideData.startDate,
         start_time: overrideData.startTime,
-        started_at: `${overrideData.startDate}T${overrideData.startTime}`,
+        started_at: `${overrideData.startDate}T${overrideData.startTime}+05:30`,
         end_date: overrideData.endDate || null,
         end_time: overrideData.endTime || null,
         completed_at: overrideData.endDate && overrideData.endTime
-          ? `${overrideData.endDate}T${overrideData.endTime}`
+          ? `${overrideData.endDate}T${overrideData.endTime}+05:30`
           : null,
         duration_hours: overrideData.durationHours,
         duration_display: durationDisplay,

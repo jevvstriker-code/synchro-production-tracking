@@ -14,7 +14,7 @@ import { DrilldownModal } from '@/components/qc/DrilldownModal';
 import { QCItemWizardModal, QCItemForm } from '@/components/qc/QCItemWizardModal';
 import { PrintableQCChecklistModal } from '@/components/qc/PrintableQCChecklistModal';
 import { createDefaultChecklistData } from '@/data/qcChecklistTemplate';
-import { formatDisplayDate, formatDisplayDateTime, formatDurationBetween } from '@/lib/timeUtils';
+import { formatLocalDate, formatDisplayDate, formatDisplayDateTime, formatDurationBetween } from '@/lib/timeUtils';
 import {
   Microscope,
   Calendar,
@@ -67,7 +67,7 @@ export function QCManagementView() {
 
   // Shop Floor Form State
   const [logId, setLogId] = useState<string>('');
-  const [entryDate, setEntryDate] = useState<string>(new Date().toISOString().substring(0, 10));
+  const [entryDate, setEntryDate] = useState<string>(() => formatLocalDate());
   const [employeeName, setEmployeeName] = useState<string>('');
   const [department, setDepartment] = useState<string>('Quality Assurance');
   const [isWeekly, setIsWeekly] = useState<boolean>(false);
@@ -252,7 +252,7 @@ export function QCManagementView() {
                 log_id: '',
                 qc_record_id: item.id,
                 job_card_no: item.job_card_no || item.serial_no,
-                issue_date: new Date().toISOString().substring(0, 10),
+                issue_date: formatLocalDate(),
                 item_name: item.reworkDraft.item_name || item.item_name,
                 team_vendor: item.reworkDraft.team_vendor || item.team_vendor,
                 stage: item.reworkDraft.stage || 'Testing',
@@ -269,7 +269,7 @@ export function QCManagementView() {
 
         await qcService.saveLog({
           id: `synchro-qc-ready-${Date.now()}`,
-          entry_date: new Date().toISOString().substring(0, 10),
+          entry_date: formatLocalDate(),
           employee_name: inspector,
           department: department.trim() || 'Quality Assurance',
           is_weekly: false,
@@ -318,7 +318,7 @@ export function QCManagementView() {
       ? {
           ...q.checklist_data,
           clientNameCode: q.checklist_data.clientNameCode || q.client || '',
-          inspectionDate: q.checklist_data.inspectionDate || q.log_date || new Date().toISOString().substring(0, 10),
+          inspectionDate: q.checklist_data.inspectionDate || q.log_date || formatLocalDate(),
           panelType: q.checklist_data.panelType || q.in_out || 'Indoor',
           qty: q.checklist_data.qty || q.qty || 1,
           panelName: q.checklist_data.panelName || q.item_name || '',
@@ -329,7 +329,7 @@ export function QCManagementView() {
         }
       : createDefaultChecklistData({
           clientNameCode: q.client || '',
-          inspectionDate: q.log_date || new Date().toISOString().substring(0, 10),
+          inspectionDate: q.log_date || formatLocalDate(),
           panelType: q.in_out || 'Indoor',
           qty: q.qty || 1,
           panelName: q.item_name || '',

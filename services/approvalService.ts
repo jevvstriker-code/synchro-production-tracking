@@ -2,7 +2,7 @@ import { supabase, supabaseQC } from '@/lib/supabase/client';
 import { ApprovalRequest, ApprovalRequestStatus, PRODUCTION_STAGES, StageLog } from '@/types';
 import { stageLogService } from '@/services/stageLogService';
 import { auditService } from '@/services/auditService';
-import { formatLocalDate, computeStageElapsedSeconds } from '@/lib/timeUtils';
+import { formatLocalDate, formatISTTime, computeStageElapsedSeconds } from '@/lib/timeUtils';
 
 export const approvalService = {
   async getPendingRequests(): Promise<ApprovalRequest[]> {
@@ -139,7 +139,7 @@ export const approvalService = {
       };
 
       updateData.start_date = startDate || existingStage?.start_date || formatLocalDate(now);
-      updateData.start_time = startTime || existingStage?.start_time || now.toTimeString().substring(0, 8);
+      updateData.start_time = startTime || existingStage?.start_time || formatISTTime(now);
       if (endDate) updateData.end_date = endDate;
       if (endTime) updateData.end_time = endTime;
 
