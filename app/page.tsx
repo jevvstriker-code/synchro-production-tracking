@@ -151,6 +151,7 @@ export default function HomePage() {
   const [fgSearch, setFgSearch] = useState<string>('');
   const [dispatchedSearch, setDispatchedSearch] = useState<string>('');
   const [mobileHomeSearch, setMobileHomeSearch] = useState<string>('');
+  const [assemblyLineSearch, setAssemblyLineSearch] = useState<string>('');
   const [resolvingQCAlert, setResolvingQCAlert] = useState<ReworkRecord | null>(null);
   const [qcFixActionText, setQcFixActionText] = useState<string>('');
   const [qcFixNotesText, setQcFixNotesText] = useState<string>('');
@@ -1858,9 +1859,29 @@ export default function HomePage() {
                   <Factory className="w-4 h-4 text-blue-600" />
                   <span>Assembly Workstations & Production Lines</span>
                 </h3>
-                <div className="flex items-center space-x-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative w-full sm:w-64">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      placeholder="Search panel no, name, client..."
+                      value={assemblyLineSearch}
+                      onChange={(e) => setAssemblyLineSearch(e.target.value)}
+                      className="w-full pl-8 pr-7 py-1.5 rounded-xl text-xs bg-slate-50 border border-slate-200 text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none"
+                    />
+                    {assemblyLineSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setAssemblyLineSearch('')}
+                        className="absolute right-2 top-2 text-slate-400 hover:text-slate-700"
+                        title="Clear search"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                   <span className="text-xs bg-blue-100 text-blue-800 px-3 py-1 rounded-full font-bold">
-                    Active: {selectedAssemblyLine}
+                    {assemblyLineSearch.trim() ? 'All Lines Search' : `Active: ${selectedAssemblyLine}`}
                   </span>
                   {(isAdmin || isSupervisor) && (
                     <button
@@ -1978,21 +1999,56 @@ export default function HomePage() {
               </div>
             )}
 
-            {/* Panels in selected line with Inline Electric Current Running Tracker */}
+            {/* Panels in selected line (or across all lines when searching) */}
             <div className="space-y-4">
-              {activeFloorPanels
-                .filter((j) => (j.assemblyLine || j.assembly_line) === selectedAssemblyLine)
-                .map((jc) => (
+              {(() => {
+                const q = assemblyLineSearch.trim().toLowerCase();
+                const list = q
+                  ? activeFloorPanels.filter(
+                      (j) =>
+                        j.job_card_no?.toLowerCase().includes(q) ||
+                        j.product_name?.toLowerCase().includes(q) ||
+                        (j.customer_code || '').toLowerCase().includes(q) ||
+                        (j.assemblyLine || j.assembly_line || '').toLowerCase().includes(q)
+                    )
+                  : activeFloorPanels.filter((j) => (j.assemblyLine || j.assembly_line) === selectedAssemblyLine);
+
+                if (list.length === 0) {
+                  return (
+                    <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-xs text-slate-400 space-y-2">
+                      <p>
+                        {q
+                          ? `No active panels matching "${assemblyLineSearch.trim()}" across any assembly line.`
+                          : `No active in-production panels remaining in ${selectedAssemblyLine}.`}
+                      </p>
+                      {!q && fgPanels.length > 0 && (
+                        <button
+                          onClick={() => setActiveTab('fg-line')}
+                          className="text-emerald-600 font-bold hover:underline"
+                        >
+                          View {fgPanels.length} completed panel(s) on FG Line →
+                        </button>
+                      )}
+                    </div>
+                  );
+                }
+
+                return list.map((jc) => (
                   <div
                     key={jc.id}
                     className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4 hover:border-slate-300 transition"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200">
                       <div>
-                        <div className="flex items-center space-x-2">
+                        <div className="flex items-center space-x-2 flex-wrap">
                           <span className="font-mono font-bold text-blue-600 text-sm">
                             {jc.job_card_no}
                           </span>
+                          {q && (
+                            <span className="bg-blue-50 text-blue-700 border border-blue-200 text-[10px] px-2 py-0.5 rounded font-bold">
+                              {jc.assemblyLine || jc.assembly_line}
+                            </span>
+                          )}
                           <span className="bg-slate-100 text-slate-700 text-xs px-2 py-0.5 rounded font-medium">
                             {jc.panel_type}
                           </span>
@@ -2036,21 +2092,8 @@ export default function HomePage() {
                       onResolveQCAlert={handleOpenResolveQCAlert}
                     />
                   </div>
-                ))}
-
-              {activeFloorPanels.filter((j) => (j.assemblyLine || j.assembly_line) === selectedAssemblyLine).length === 0 && (
-                <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-xs text-slate-400 space-y-2">
-                  <p>No active in-production panels remaining in {selectedAssemblyLine}.</p>
-                  {fgPanels.length > 0 && (
-                    <button
-                      onClick={() => setActiveTab('fg-line')}
-                      className="text-emerald-600 font-bold hover:underline"
-                    >
-                      View {fgPanels.length} completed panel(s) on FG Line →
-                    </button>
-                  )}
-                </div>
-              )}
+                ));
+              })()}
             </div>
           </section>
         )}
