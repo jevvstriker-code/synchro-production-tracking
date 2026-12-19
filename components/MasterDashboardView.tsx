@@ -452,12 +452,12 @@ export function MasterDashboardView({
           : 'radial-gradient(circle at 1px 1px, rgba(100,116,139,0.14) 1px, transparent 0)',
         backgroundSize: '20px 20px',
       }}
-      className={`w-full max-w-full px-3 sm:px-4 lg:px-5 py-2.5 sm:py-3 pb-24 lg:pb-3 overflow-x-hidden flex flex-col gap-2 ${
+      className={`w-full max-w-full px-3 sm:px-4 lg:px-5 py-2.5 sm:py-3 pb-24 lg:pb-4 overflow-x-hidden flex flex-col gap-2 ${
         isFullscreen
           ? isDark
-            ? 'lg:h-screen lg:overflow-hidden bg-slate-950'
-            : 'lg:h-screen lg:overflow-hidden bg-slate-200'
-          : 'lg:h-[calc(100vh-4.25rem)] lg:overflow-hidden'
+            ? 'min-h-screen overflow-y-auto bg-slate-950'
+            : 'min-h-screen overflow-y-auto bg-slate-200'
+          : 'min-h-[calc(100vh-4.25rem)]'
       }`}
     >
       {/* ==================== TOP SWITCHGEAR CONTROL & DATE BAR ==================== */}
@@ -622,10 +622,10 @@ export function MasterDashboardView({
       </div>
 
       {/* ==================== 3-COLUMN ELECTRICAL PANEL MIMIC GRID ==================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch relative mt-1 lg:mt-0 lg:flex-1 lg:min-h-0">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch relative mt-1 lg:mt-0">
         {/* ================= LEFT PANEL: PRODUCTION BUS ================= */}
-        <div className="lg:col-span-4 flex flex-col gap-1.5 order-2 lg:order-1 relative min-h-0">
-          <div className={`rounded-2xl p-3 relative overflow-hidden flex-1 flex flex-col justify-between min-h-0 ${panelBox}`}>
+        <div className="lg:col-span-4 flex flex-col gap-1.5 order-2 lg:order-1 relative">
+          <div className={`rounded-2xl p-3 relative overflow-hidden flex-1 flex flex-col justify-between ${panelBox}`}>
             <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-red-500 via-amber-500 to-blue-600" />
             <div>
               <div className="flex items-center justify-between pt-0.5">
@@ -747,8 +747,8 @@ export function MasterDashboardView({
         </div>
 
         {/* ================= CENTER PANEL: SYNCHRO MAIN INCOMER & MASTER BUS ================= */}
-        <div className="lg:col-span-4 flex flex-col gap-1.5 order-1 lg:order-2 relative min-h-0">
-          <div className={`rounded-2xl border-2 border-blue-500/60 p-3 sm:p-4 flex flex-col items-center justify-center text-center relative overflow-hidden flex-1 min-h-0 ${panelBox}`}>
+        <div className="lg:col-span-4 flex flex-col gap-1.5 order-1 lg:order-2 relative">
+          <div className={`rounded-2xl border-2 border-blue-500/60 p-3 sm:p-4 flex flex-col items-center justify-evenly text-center relative overflow-hidden flex-1 ${panelBox}`}>
             {/* Internal Continuous LED Conduits */}
             <svg className="hidden lg:block absolute inset-0 w-full h-full pointer-events-none opacity-65" viewBox="0 0 400 340" preserveAspectRatio="none">
               <defs>
@@ -793,13 +793,13 @@ export function MasterDashboardView({
             </div>
 
             {/* Center Synchro Logo Switchgear Bezel */}
-            <div className="relative z-10 w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-white p-2.5 shadow-xl border-4 border-slate-700 flex items-center justify-center mb-2">
+            <div className="relative z-10 w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white p-2 shadow-xl border-4 border-slate-700 flex items-center justify-center mb-2">
               <div className="absolute -inset-2 rounded-3xl border-2 border-dashed border-blue-500/50 animate-pulse pointer-events-none" />
               <Image
                 src="/synchro-logo.png"
                 alt="Synchro Electricals"
-                width={88}
-                height={88}
+                width={72}
+                height={72}
                 className="object-contain"
                 priority
               />
@@ -843,8 +843,8 @@ export function MasterDashboardView({
         </div>
 
         {/* ================= RIGHT PANEL: QUALITY & INTERLOCK BUS ================= */}
-        <div className="lg:col-span-4 flex flex-col gap-1.5 order-3 relative min-h-0">
-          <div className={`rounded-2xl p-3 relative overflow-hidden flex-1 flex flex-col justify-between min-h-0 ${panelBox}`}>
+        <div className="lg:col-span-4 flex flex-col gap-1.5 order-3 relative">
+          <div className={`rounded-2xl p-3 relative overflow-hidden flex-1 flex flex-col justify-between ${panelBox}`}>
             <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-cyan-500 via-violet-500 to-rose-500" />
             <div>
               <div className="flex items-center justify-between pt-0.5">
