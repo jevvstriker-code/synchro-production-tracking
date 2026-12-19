@@ -30,7 +30,7 @@ import { analyticsService } from '@/services/analyticsService';
 import { assemblyLineService } from '@/services/assemblyLineService';
 import { approvalService } from '@/services/approvalService';
 import { qcService } from '@/services/qcService';
-import { formatLocalDate, formatLocalDateDaysAgo, formatDisplayDate } from '@/lib/timeUtils';
+import { formatLocalDate, formatLocalDateDaysAgo, formatDisplayDate, formatDisplayDateTime } from '@/lib/timeUtils';
 import { supabase, supabaseQC } from '@/lib/supabase/client';
 import { JobCard, StageLog, ReworkLog, AuditTrail, AssemblyLine, PRODUCTION_STAGES, ASSEMBLY_LINES } from '@/types';
 import { ReworkRecord } from '@/types/qc';
@@ -2385,7 +2385,7 @@ export default function HomePage() {
                 <tbody className="divide-y divide-slate-100 text-slate-700">
                   {auditLogs.map((log) => (
                     <tr key={log.id} className="hover:bg-slate-50 transition">
-                      <td className="py-2.5 px-3 font-mono text-slate-500">{log.timestamp.substring(0, 19).replace('T', ' ')}</td>
+                      <td className="py-2.5 px-3 font-mono text-slate-500 whitespace-nowrap">{formatDisplayDateTime(log.timestamp)}</td>
                       <td className="py-2.5 px-3 font-mono font-bold text-blue-600">{log.job_card_no}</td>
                       <td className="py-2.5 px-3 font-semibold text-slate-900">{log.action}</td>
                       <td className="py-2.5 px-3 text-slate-600">{log.actor_name}</td>

@@ -1398,7 +1398,7 @@ export function AdminPortalView() {
                 <div key={log.id} className="border border-slate-200 rounded-2xl p-3.5 bg-slate-50/60 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono font-bold text-blue-600">{log.job_card_no}</span>
-                    <span className="text-[10px] font-mono text-slate-500">{log.timestamp.substring(0, 16).replace('T', ' ')}</span>
+                    <span className="text-[10px] font-mono text-slate-500">{formatDisplayDateTime(log.timestamp)}</span>
                   </div>
                   <h4 className="font-bold text-slate-900 text-sm">{log.action}</h4>
                   <p className="text-[11px] text-slate-600">
@@ -1424,7 +1424,7 @@ export function AdminPortalView() {
               <tbody className="divide-y divide-slate-100 text-slate-700">
                 {auditLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-slate-50/70 transition">
-                    <td className="py-2.5 px-4 font-mono text-slate-500">{log.timestamp.substring(0, 19).replace('T', ' ')}</td>
+                    <td className="py-2.5 px-4 font-mono text-slate-500 whitespace-nowrap">{formatDisplayDateTime(log.timestamp)}</td>
                     <td className="py-2.5 px-4 font-mono font-bold text-blue-600">{log.job_card_no}</td>
                     <td className="py-2.5 px-4 font-semibold text-slate-900">{log.action}</td>
                     <td className="py-2.5 px-4 text-slate-600">{log.actor_name} <span className="text-blue-600 font-medium">({log.actor_role})</span></td>
