@@ -258,6 +258,12 @@ export function MasterDashboardView({
       (startedRes.data || []).forEach((r: { job_card_id?: string }) => {
         if (r.job_card_id) rangeIds.add(r.job_card_id);
       });
+      const todayStr = toISODate(new Date());
+      if (dateRange.targetStart <= todayStr && dateRange.targetEnd >= todayStr) {
+        (timersRes.data || []).forEach((r: { job_card_id?: string }) => {
+          if (r.job_card_id) rangeIds.add(r.job_card_id);
+        });
+      }
       setActiveJobCardIdsInRange(rangeIds);
 
       if (!targetsRes.error && targetsRes.data && targetsRes.data.length > 0) {

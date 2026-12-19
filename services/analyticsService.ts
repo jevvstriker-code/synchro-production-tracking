@@ -13,6 +13,30 @@ export interface OperatorPerformance {
   stageBreakdown: { [stageName: string]: { count: number; avgHours: number } };
 }
 
+async function fetchAllRows<T>(table: 'job_cards' | 'stage_logs'): Promise<T[]> {
+  const pageSize = 1000;
+  const rows: T[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from(table)
+      .select('*')
+      .range(from, from + pageSize - 1);
+
+    if (error) {
+      console.error(`Error fetching ${table}:`, error);
+      break;
+    }
+    const batch = (data || []) as T[];
+    rows.push(...batch);
+    if (batch.length < pageSize) break;
+    from += pageSize;
+  }
+
+  return rows;
+}
+
 export const analyticsService = {
   async getDashboardAnalytics(
     period: string = 'all',
@@ -36,38 +60,84 @@ export const analyticsService = {
     }[];
     stageLogs: StageLog[];
   }> {
-    // 1. Fetch Job Cards
-    let jcQuery = supabase.from('job_cards').select('*');
+    const isFiltered = Boolean(startDate || endDate || (period && period !== 'all'));
+    const todayStr = formatLocalDate();
+    let windowStart: string | undefined;
+    let windowEnd: string | undefined;
 
-    if (startDate && endDate) {
-      jcQuery = jcQuery.gte('date', startDate).lte('date', endDate);
-    } else if (startDate) {
-      jcQuery = jcQuery.gte('date', startDate);
-    } else if (endDate) {
-      jcQuery = jcQuery.lte('date', endDate);
+    if (startDate || endDate) {
+      windowStart = startDate || undefined;
+      windowEnd = endDate || undefined;
     } else if (period && period !== 'all') {
-      const todayStr = formatLocalDate();
-
       if (period === 'today' || period === 'daily') {
-        jcQuery = jcQuery.eq('date', todayStr);
+        windowStart = todayStr;
+        windowEnd = todayStr;
       } else {
-        const days = period === '7d' || period === 'weekly' ? 7 : period === '30d' || period === 'monthly' ? 30 : period === '90d' || period === 'quarterly' ? 90 : 30;
-        const pastDate = formatLocalDateDaysAgo(days);
-        jcQuery = jcQuery.gte('date', pastDate);
+        const days =
+          period === '7d' || period === 'weekly'
+            ? 7
+            : period === '30d' || period === 'monthly'
+            ? 30
+            : period === '90d' || period === 'quarterly'
+            ? 90
+            : 30;
+        windowStart = formatLocalDateDaysAgo(days);
+        windowEnd = todayStr;
       }
     }
 
-    const { data: jobCards } = await jcQuery;
-    const cards = (jobCards || []) as JobCard[];
-    const cardIds = new Set(cards.map((c) => c.id));
+    const toYMD = (raw?: string | null): string => {
+      if (!raw) return '';
+      if (raw.includes('T')) {
+        const parsed = new Date(raw);
+        if (!Number.isNaN(parsed.getTime())) return formatLocalDate(parsed);
+      }
+      return raw.slice(0, 10);
+    };
 
-    // 2. Fetch Stage Logs
-    const { data: stageLogs } = await supabase.from('stage_logs').select('*');
-    const allStages = (stageLogs || []) as StageLog[];
-    // Filter stage logs matching the current job cards
-    const stages = period === 'all' && !startDate && !endDate
+    const inWindow = (raw?: string | null): boolean => {
+      if (!isFiltered) return true;
+      const d = toYMD(raw);
+      if (!d) return false;
+      if (windowStart && d < windowStart) return false;
+      if (windowEnd && d > windowEnd) return false;
+      return true;
+    };
+
+    const windowIncludesToday =
+      !isFiltered || ((!windowStart || todayStr >= windowStart) && (!windowEnd || todayStr <= windowEnd));
+
+    // 1. Fetch Job Cards & Stage Logs (paginated to avoid Supabase 1000-row cap)
+    const [allCards, allStages] = await Promise.all([
+      fetchAllRows<JobCard>('job_cards'),
+      fetchAllRows<StageLog>('stage_logs'),
+    ]);
+
+    // Include stages completed, started, updated, or currently ongoing in the selected date window
+    const stages = !isFiltered
       ? allStages
-      : allStages.filter((s) => cardIds.has(s.job_card_id));
+      : allStages.filter(
+          (s) =>
+            inWindow(s.end_date) ||
+            inWindow(s.completed_at) ||
+            inWindow(s.start_date) ||
+            inWindow(s.started_at) ||
+            inWindow(s.updated_at) ||
+            (windowIncludesToday && s.status === 'in_progress')
+        );
+
+    const activeStageCardIds = new Set(stages.map((s) => s.job_card_id).filter(Boolean));
+
+    // Include job cards registered/scheduled in the window OR having stage activity in the window
+    const cards = !isFiltered
+      ? allCards
+      : allCards.filter(
+          (jc) =>
+            activeStageCardIds.has(jc.id) ||
+            inWindow(jc.date) ||
+            inWindow(jc.production_start_date) ||
+            inWindow(jc.production_end_date)
+        );
 
     // 3. Fetch Rework Logs
     const { data: reworkLogs } = await supabase.from('rework_logs').select('*');
@@ -107,9 +177,17 @@ export const analyticsService = {
 
     const avgCycleHours = hourSamples > 0 ? Number((totalHours / hourSamples).toFixed(1)) : 0;
 
-    // Stage Velocity (how many panels reached/completed each stage)
+    // Stage Velocity (how many panels reached/completed each stage in the selected window)
     const stageVelocity = PRODUCTION_STAGES.map((def, idx) => {
-      const count = stages.filter((s) => s.stage_index === idx && s.status === 'completed').length;
+      const count = stages.filter((s) => {
+        if (s.stage_index !== idx || s.status !== 'completed') return false;
+        if (!isFiltered) return true;
+        return (
+          inWindow(s.end_date) ||
+          inWindow(s.completed_at) ||
+          (!s.end_date && !s.completed_at && inWindow(s.start_date))
+        );
+      }).length;
       return {
         stageName: `${idx + 1}. ${def.name}`,
         completedCount: count,

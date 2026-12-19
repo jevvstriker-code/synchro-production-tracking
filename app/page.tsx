@@ -730,7 +730,12 @@ export default function HomePage() {
 
   const matchesProdPeriod = (raw?: string | null): boolean => {
     if (!isProdCustomDate && prodPeriod === 'all') return true;
-    const d = (raw || '').slice(0, 10);
+    if (!raw) return false;
+    let d = raw.slice(0, 10);
+    if (raw.includes('T')) {
+      const parsed = new Date(raw);
+      if (!Number.isNaN(parsed.getTime())) d = formatLocalDate(parsed);
+    }
     if (!d) return false;
     if (isProdCustomDate) {
       if (prodStartDate && d < prodStartDate) return false;
@@ -747,8 +752,13 @@ export default function HomePage() {
     return true;
   };
 
+  const periodStageCardIds = new Set<string>(
+    (analyticsData?.stageLogs || []).map((s) => s.job_card_id).filter(Boolean)
+  );
+
   const periodJobCards = jobCards.filter(
     (jc) =>
+      periodStageCardIds.has(jc.id) ||
       matchesProdPeriod(jc.date) ||
       matchesProdPeriod(jc.production_start_date) ||
       matchesProdPeriod(jc.production_end_date)
@@ -1375,7 +1385,8 @@ export default function HomePage() {
                       ? sourceStages.filter(
                           (s) =>
                             s.status === 'completed' &&
-                            (stageIdx >= 0 ? s.stage_index === stageIdx : s.stage_name === stageName)
+                            (stageIdx >= 0 ? s.stage_index === stageIdx : s.stage_name === stageName) &&
+                            matchesProdPeriod(s.end_date || s.completed_at || s.start_date)
                         )
                       : (
                           await (stageIdx >= 0
