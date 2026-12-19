@@ -614,11 +614,11 @@ export function PrintablePanelReportModal({
                         <td className="py-1.5 px-1.5 text-center font-mono font-bold text-slate-900">
                           {st?.duration_hours ? `${Number(st.duration_hours).toFixed(1)}h` : '—'}
                         </td>
-                        <td className="py-1.5 px-2 font-mono text-[9.5px] text-slate-700">
-                          {st?.started_at ? st.started_at.substring(0, 16).replace('T', ' ') : '—'}
+                        <td className="py-1.5 px-2 font-mono text-[9.5px] text-slate-700 whitespace-nowrap">
+                          {formatDisplayDateTime(st?.started_at)}
                         </td>
-                        <td className="py-1.5 px-2 font-mono text-[9.5px] text-slate-700">
-                          {st?.completed_at ? st.completed_at.substring(0, 16).replace('T', ' ') : '—'}
+                        <td className="py-1.5 px-2 font-mono text-[9.5px] text-slate-700 whitespace-nowrap">
+                          {formatDisplayDateTime(st?.completed_at)}
                         </td>
                         <td className="py-1.5 px-2 font-bold text-slate-800">
                           {st?.operator_name || '—'}
