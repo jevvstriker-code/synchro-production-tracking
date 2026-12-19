@@ -5,7 +5,7 @@ import { JobCard, StageLog, PRODUCTION_STAGES } from '@/types';
 import { ReworkRecord } from '@/types/qc';
 import { jobCardService } from '@/services/jobCardService';
 import { useAuth } from '@/components/AuthContext';
-import { computeStageElapsedSeconds, formatSecondsHMS } from '@/lib/timeUtils';
+import { computeStageElapsedSeconds, formatSecondsHMS, formatDisplayDateTime } from '@/lib/timeUtils';
 import {
   Zap,
   CheckCircle2,
@@ -386,7 +386,7 @@ export function ElectricCurrentTracker({
 
           <p className="text-[11px] text-slate-600">{selectedStageDef.description}</p>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[10px] text-slate-500">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-1 text-[10px] text-slate-500">
             <div>
               <span>Status:</span>{' '}
               <strong
@@ -405,6 +405,28 @@ export function ElectricCurrentTracker({
               <span>Operator:</span>{' '}
               <strong className="text-slate-800">
                 {selectedStageData?.operator_name || 'Floor Team'}
+              </strong>
+            </div>
+            <div>
+              <span>Start Time:</span>{' '}
+              <strong className="font-mono text-slate-800">
+                {formatDisplayDateTime(
+                  selectedStageData?.started_at ||
+                    (selectedStageData?.start_date
+                      ? `${selectedStageData.start_date}${selectedStageData.start_time ? `T${selectedStageData.start_time}+05:30` : ''}`
+                      : null)
+                )}
+              </strong>
+            </div>
+            <div>
+              <span>End Time:</span>{' '}
+              <strong className="font-mono text-slate-800">
+                {formatDisplayDateTime(
+                  selectedStageData?.completed_at ||
+                    (selectedStageData?.end_date
+                      ? `${selectedStageData.end_date}${selectedStageData.end_time ? `T${selectedStageData.end_time}+05:30` : ''}`
+                      : null)
+                )}
               </strong>
             </div>
             <div>
